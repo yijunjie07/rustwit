@@ -7,84 +7,235 @@ import com.corrodinggames.rts.game.units.y;
 import java.io.*;
 import java.util.*;
 
-/** Decides what the money is spent on. There is no build order and no list of units here: it asks the game what can be bought right now
- *  (every unit, building and upgrade, modded ones too), describes the situation and each choice by plain facts, and a small network says how likely
- *  a good player would be to take each one now. It then draws from those odds, so equal situations need not end in equal games.
- *  Something it cannot pay yet may be drawn too: then it saves up. -Drwbrain.buy.N = "random" or a file of learned weights (bench/school.py). */
+/**
+ * Decides what the money is spent on. There is no build order and no list of units here: it asks the game what can be bought
+ * right now (every unit, building and upgrade, modded ones too), describes the situation and each choice by plain facts, and a
+ * small network says how likely a good player would be to take each one now. It then draws from those odds, so equal situations
+ * need not end in equal games. Something it cannot pay yet may be drawn too: then it saves up. -Drwbrain.buy.N = "random" or a
+ * file of learned weights (bench/school.py).
+ */
 final class Buyer {
     static final int A = 41, S = Commander.NX + 8 + Guess.K;
-    private static final class Option { String key; as type; y actor; s act; boolean place, front; int pool = -1; int cost; float[] f; double p; }
-    private World world; private float[][] field; private World.Mind mind; private DataOutputStream fields;
-    private final Brain b; private final List<Commander.Net> nets = new ArrayList<Commander.Net>();
+    private static final class Option {
+        String key;
+        as type;
+        y actor;
+        s act;
+        boolean place, front;
+        int pool = -1;
+        int cost;
+        float[] f;
+        double p;
+    }
+    private World world;
+    private float[][] field;
+    private World.Mind mind;
+    private DataOutputStream fields;
+    private final Brain b;
+    private final List<Commander.Net> nets = new ArrayList<Commander.Net>();
     private final double heat;
     private final Map<String, Integer> ban = new HashMap<String, Integer>();
-    private String goal; private int goalAt, think, told; private DataOutputStream out; private Writer done; private int rows, goalRow;
+    private String goal;
+    private int goalAt, think, told;
+    private DataOutputStream out;
+    private Writer done;
+    private int rows, goalRow;
     private final Map<String, Integer> bought = new LinkedHashMap<String, Integer>();
 
     private Buyer(Brain b, String mind) {
-        this.b = b; heat = Double.parseDouble(System.getProperty("rwbrain.heat." + b.me.k, System.getProperty("rwbrain.heat", "1"))); mania = System.getProperty("rwbrain.mania." + b.me.k, "");
-        world = new World(b); if (World.Mind.is(mind)) { try { this.mind = World.Mind.load(new File(mind)); } catch (IOException x) { throw new IllegalStateException("cannot read mind " + mind, x); } }
-        else if (!mind.equals("random")) try {
-            BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(mind), "UTF-8"));
-            int n = Integer.parseInt(r.readLine().trim()); for (int k = 0; k < n; k++) nets.add(new Commander.Net(r)); r.close();
-        } catch (IOException x) { throw new IllegalStateException("cannot read buyer " + mind, x); }
+        this.b = b;
+        heat = Double.parseDouble(System.getProperty("rwbrain.heat." + b.me.k, System.getProperty("rwbrain.heat", "1")));
+        mania = System.getProperty("rwbrain.mania." + b.me.k, "");
+        world = new World(b);
+        if (World.Mind.is(mind)) {
+            try {
+                this.mind = World.Mind.load(new File(mind));
+            } catch (IOException x) {
+                throw new IllegalStateException("cannot read mind " + mind, x);
+            }
+        } else if (!mind.equals("random"))
+            try {
+                BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(mind), "UTF-8"));
+                int n = Integer.parseInt(r.readLine().trim());
+                for (int k = 0; k < n; k++) nets.add(new Commander.Net(r));
+                r.close();
+            } catch (IOException x) {
+                throw new IllegalStateException("cannot read buyer " + mind, x);
+            }
     }
-    static Buyer of(Brain b) { String m = System.getProperty("rwbrain.buy." + b.me.k, System.getProperty("rwbrain.buy", "")); return m.length() == 0 ? null : new Buyer(b, m); }
+    static Buyer of(Brain b) {
+        String m = System.getProperty("rwbrain.buy." + b.me.k, System.getProperty("rwbrain.buy", ""));
+        return m.length() == 0 ? null : new Buyer(b, m);
+    }
 
     /** Orders are carried out a moment later: until then the money is as good as spent and the factory as good as busy. */
-    private final Map<Long, Integer> ordered = new HashMap<Long, Integer>(); private final List<Site> sites = new ArrayList<Site>(); private final List<double[]> pending = new ArrayList<double[]>();
+    private final Map<Long, Integer> ordered = new HashMap<Long, Integer>();
+    private final List<Site> sites = new ArrayList<Site>();
+    private final List<double[]> pending = new ArrayList<double[]>();
     /** A building is only paid for when the builder gets there and starts: keep that money, and count it as bought only then. */
-    private static final class Site { long who; float x, y; int cost, row; String key; }
+    private static final class Site {
+        long who;
+        float x, y;
+        int cost, row;
+        String key;
+    }
     private void sites(int tick) {
         for (Iterator<Site> it = sites.iterator(); it.hasNext();) {
-            Site s = it.next(); boolean up = false; for (y u : b.eyes.buildings) if (Game.d2(u.eo, u.ep, s.x, s.y) < 30 * 30) { up = true; break; }
-            float[] j = b.macro.job(s.who); if (up) { count(s.key); done(s.row, s.key, tick); it.remove(); } else if (j == null || j[0] != s.x || j[1] != s.y) it.remove();
+            Site s = it.next();
+            boolean up = false;
+            for (y u : b.eyes.buildings)
+                if (Game.d2(u.eo, u.ep, s.x, s.y) < 30 * 30) {
+                    up = true;
+                    break;
+                }
+            float[] j = b.macro.job(s.who);
+            if (up) {
+                count(s.key);
+                done(s.row, s.key, tick);
+                it.remove();
+            } else if (j == null || j[0] != s.x || j[1] != s.y)
+                it.remove();
         }
     }
-    private void count(String key) { Integer c = bought.get(key); bought.put(key, c == null ? 1 : c + 1); }
-    private double cash(int tick) { double c = b.me.o; for (Iterator<double[]> it = pending.iterator(); it.hasNext();) { double[] p = it.next(); if (tick >= p[1]) it.remove(); else c -= p[0]; } for (Site s : sites) c -= s.cost; return c; }
-    private boolean idle(y u, int tick) { Integer t = ordered.get(u.eh); return (t == null || tick >= t) && idle(u); }
+    private void count(String key) {
+        Integer c = bought.get(key);
+        bought.put(key, c == null ? 1 : c + 1);
+    }
+    private double cash(int tick) {
+        double c = b.me.o;
+        for (Iterator<double[]> it = pending.iterator(); it.hasNext();) {
+            double[] p = it.next();
+            if (tick >= p[1])
+                it.remove();
+            else
+                c -= p[0];
+        }
+        for (Site s : sites) c -= s.cost;
+        return c;
+    }
+    private boolean idle(y u, int tick) {
+        Integer t = ordered.get(u.eh);
+        return (t == null || tick >= t) && idle(u);
+    }
     void step(int tick, List<y> free) {
         sites(tick);
         for (int n = 0; n < 5; n++) {
             if (goal == null && tick < think) return;
-            List<Option> all = options(tick, free); if (all.isEmpty()) { goal = null; think = tick + 60; return; }
+            List<Option> all = options(tick, free);
+            if (all.isEmpty()) {
+                goal = null;
+                think = tick + 60;
+                return;
+            }
             Option o = null;
-            if (goal != null && tick - goalAt < 60 * 12) for (Option c : all) if (c.key.equals(goal)) o = c; // still saving for the same thing; think again every 12 s
-            if (o == null && mind != null && !SYNC) { // in a real game it thinks beside the game, never in its way; what it wants is looked up again among what can be bought by then
-                if (thinking == null) { describe(all, tick); final float[] x = see(tick); final float[][] w = world.look(tick); final List<Option> l = all; final int t = tick; thinking = POOL.submit(new java.util.concurrent.Callable<String>() { public String call() { return choose(x, l, t, w).key; } }); return; }
+            if (goal != null && tick - goalAt < 60 * 12)
+                for (Option c : all)
+                    if (c.key.equals(goal)) o = c; // still saving for the same thing; think again every 12 s
+            if (o == null && mind != null && !SYNC) { // in a real game it thinks beside the game, never in its way; what it wants
+                                                      // is looked up again among what can be bought by then
+                if (thinking == null) {
+                    describe(all, tick);
+                    final float[] x = see(tick);
+                    final float[][] w = world.look(tick);
+                    final List<Option> l = all;
+                    final int t = tick;
+                    thinking = POOL.submit(new java.util.concurrent.Callable<String>() {
+                        public String call() { return choose(x, l, t, w).key; }
+                    });
+                    return;
+                }
                 if (!thinking.isDone()) return;
-                String key; try { key = thinking.get(); } catch (Exception e) { throw new IllegalStateException(e); } finally { thinking = null; }
-                for (Option c : all) if (c.key.equals(key)) o = c; if (o == null) { think = tick + 20; goal = null; return; }
-                goal = key; goalAt = tick; if (o.cost > cash(tick) + 1500 && !b.macro.goal.equals(key)) b.story.tell(tick, "开始攒钱：" + key + "（" + o.cost + "）"); b.macro.goal = key;
+                String key;
+                try {
+                    key = thinking.get();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                } finally {
+                    thinking = null;
+                }
+                for (Option c : all)
+                    if (c.key.equals(key)) o = c;
+                if (o == null) {
+                    think = tick + 20;
+                    goal = null;
+                    return;
+                }
+                goal = key;
+                goalAt = tick;
+                if (o.cost > cash(tick) + 1500 && !b.macro.goal.equals(key))
+                    b.story.tell(tick, "开始攒钱：" + key + "（" + o.cost + "）");
+                b.macro.goal = key;
             }
             if (o == null) {
-                describe(all, tick); float[] x = see(tick); field = mind != null || Boolean.getBoolean("rwbrain.fields") ? world.look(tick) : null; o = choose(x, all, tick, field); row(tick, x, all, o, o.p); goalRow = rows - 1; goal = o.key; goalAt = tick;
-                if (o.cost > cash(tick) + 1500 && !b.macro.goal.equals(o.key)) b.story.tell(tick, "开始攒钱：" + o.key + "（" + o.cost + "）");
+                describe(all, tick);
+                float[] x = see(tick);
+                field = mind != null || Boolean.getBoolean("rwbrain.fields") ? world.look(tick) : null;
+                o = choose(x, all, tick, field);
+                row(tick, x, all, o, o.p);
+                goalRow = rows - 1;
+                goal = o.key;
+                goalAt = tick;
+                if (o.cost > cash(tick) + 1500 && !b.macro.goal.equals(o.key))
+                    b.story.tell(tick, "开始攒钱：" + o.key + "（" + o.cost + "）");
                 b.macro.goal = o.key;
             }
             if (o.cost > cash(tick)) return;
-            boolean done = buy(o, tick), looking = !done && o.type != null && Info.of(o.type).name.startsWith("seaFactory") && b.macro.searching();
+            boolean done = buy(o, tick),
+                    looking = !done && o.type != null && Info.of(o.type).name.startsWith("seaFactory") && b.macro.searching();
             if (looking) return;
-            if (done && o.place) { float[] j = b.macro.job(o.actor.eh); site(o, j[0], j[1]); free.remove(o.actor); }
-            else if (done) { paid(o, tick); count(o.key); done(goalRow, o.key, tick); } else ban.put(o.key, tick + 60 * 15);
-            goal = null; think = tick;
+            if (done && o.place) {
+                float[] j = b.macro.job(o.actor.eh);
+                site(o, j[0], j[1]);
+                free.remove(o.actor);
+            } else if (done) {
+                paid(o, tick);
+                count(o.key);
+                done(goalRow, o.key, tick);
+            } else
+                ban.put(o.key, tick + 60 * 15);
+            goal = null;
+            think = tick;
         }
         think = tick + 20;
     }
     void tell(int tick) {
-        if (tick < told) return; told = tick + 60 * 60; if (bought.isEmpty()) return;
-        StringBuilder t = new StringBuilder("这一分钟买了："); boolean first = true;
-        for (Map.Entry<String, Integer> e : bought.entrySet()) { t.append(first ? "" : "，").append(e.getKey()).append(e.getValue() > 1 ? "×" + e.getValue() : ""); first = false; }
-        b.story.tell(tick, t.toString()); bought.clear();
+        if (tick < told) return;
+        told = tick + 60 * 60;
+        if (bought.isEmpty()) return;
+        StringBuilder t = new StringBuilder("这一分钟买了：");
+        boolean first = true;
+        for (Map.Entry<String, Integer> e : bought.entrySet()) {
+            t.append(first ? "" : "，").append(e.getKey()).append(e.getValue() > 1 ? "×" + e.getValue() : "");
+            first = false;
+        }
+        b.story.tell(tick, t.toString());
+        bought.clear();
     }
 
-    /** Training only: a leaning towards one kind of purchase, "kind" or "kind:from:to" in seconds, several joined by "+". Makes sparring partners with a
-     *  one-track mind (or that change it halfway), and replays of the same game that differ in one thing from a given moment. */
-    private final String mania; private String[][] leanings; private float loves(Option o, int tick) {
-        if (b.coach != null) { float w = 0; for (String[] l : b.coach.buy) if (l[0].startsWith("=") ? Info.of(o.type != null ? o.type : o.actor.r()).name.startsWith(l[0].substring(1)) : loves(o, l[0])) w += Float.parseFloat(l[1]); return w; }
-        if (leanings == null) { String[] p = mania.split("\\+"); leanings = new String[p.length][]; for (int k = 0; k < p.length; k++) leanings[k] = p[k].split(":"); }
-        for (String[] l : leanings) if ((l.length < 3 || tick >= 60 * Integer.parseInt(l[1]) && tick < 60 * Integer.parseInt(l[2])) && loves(o, l[0])) return l.length > 3 ? Float.parseFloat(l[3]) : 3;
+    /**
+     * Training only: a leaning towards one kind of purchase, "kind" or "kind:from:to" in seconds, several joined by "+". Makes
+     * sparring partners with a one-track mind (or that change it halfway), and replays of the same game that differ in one thing
+     * from a given moment.
+     */
+    private final String mania;
+    private String[][] leanings;
+    private float loves(Option o, int tick) {
+        if (b.coach != null) {
+            float w = 0;
+            for (String[] l : b.coach.buy)
+                if (l[0].startsWith("=") ? Info.of(o.type != null ? o.type : o.actor.r()).name.startsWith(l[0].substring(1))
+                                         : loves(o, l[0]))
+                    w += Float.parseFloat(l[1]);
+            return w;
+        }
+        if (leanings == null) {
+            String[] p = mania.split("\\+");
+            leanings = new String[p.length][];
+            for (int k = 0; k < p.length; k++) leanings[k] = p[k].split(":");
+        }
+        for (String[] l : leanings)
+            if ((l.length < 3 || tick >= 60 * Integer.parseInt(l[1]) && tick < 60 * Integer.parseInt(l[2])) && loves(o, l[0]))
+                return l.length > 3 ? Float.parseFloat(l[3]) : 3;
         return 0;
     }
     private static boolean loves(Option o, String mania) {
@@ -92,121 +243,357 @@ final class Buyer {
         if (mania.equals("aa")) return i.air && (i.combat || i.turret);
         if (mania.equals("heavy")) return i.combat && !i.flies && !i.naval && i.cost > 450;
         if (mania.equals("eco")) return i.extractor || i.builder;
-        return mania.equals("air") ? i.flies && i.combat || i.name.startsWith("airFactory") : mania.equals("sea") ? i.naval && i.combat || i.name.startsWith("seaFactory") : mania.equals("wall") ? i.turret : mania.equals("hover") ? i.hover && i.combat
-            : mania.equals("guns") ? i.range > 250 && i.combat : mania.equals("swarm") && i.combat && !i.flies && i.cost <= 450;
+        return mania.equals("air")      ? i.flies && i.combat || i.name.startsWith("airFactory")
+                : mania.equals("sea")   ? i.naval && i.combat || i.name.startsWith("seaFactory")
+                : mania.equals("wall")  ? i.turret
+                : mania.equals("hover") ? i.hover && i.combat
+                : mania.equals("guns")  ? i.range > 250 && i.combat
+                                        : mania.equals("swarm") && i.combat && !i.flies && i.cost <= 450;
     }
     private static final boolean SYNC = Boolean.getBoolean("rwbrain.sync") && !Boolean.getBoolean("rwbrain.async");
-    private static final java.util.concurrent.ExecutorService POOL = java.util.concurrent.Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() { public Thread newThread(Runnable r) { Thread t = new Thread(r, "rw-brain thinking"); t.setDaemon(true); t.setPriority(Thread.MIN_PRIORITY); return t; } });
+    private static final java.util.concurrent.ExecutorService POOL =
+            java.util.concurrent.Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
+                public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r, "rw-brain thinking");
+                    t.setDaemon(true);
+                    t.setPriority(Thread.MIN_PRIORITY);
+                    return t;
+                }
+            });
     private java.util.concurrent.Future<String> thinking;
     private Option choose(float[] x, List<Option> all, int tick, float[][] field) {
-        double top = -1e9, sum = 0; double[] says = null; if (mind != null) { List<float[]> f = new ArrayList<float[]>(); for (Option o : all) f.add(o.f); long t0 = System.nanoTime(); says = mind.run(field, x, f); spent += System.nanoTime() - t0; thoughts++; } int at = 0;
-        for (Option o : all) { double q = 0; if (says != null) q = says[at++]; else for (Commander.Net n : nets) { int s = n.mean.length == 74 ? 36 : S; q += n.run(join(Arrays.copyOf(x, s), Arrays.copyOf(o.f, n.mean.length - s)), NONE) / nets.size(); } o.p = q / heat; if (mania.length() > 0 || b.coach != null) o.p += loves(o, tick); top = Math.max(top, o.p); }
+        double top = -1e9, sum = 0;
+        double[] says = null;
+        if (mind != null) {
+            List<float[]> f = new ArrayList<float[]>();
+            for (Option o : all) f.add(o.f);
+            long t0 = System.nanoTime();
+            says = mind.run(field, x, f);
+            spent += System.nanoTime() - t0;
+            thoughts++;
+        }
+        int at = 0;
+        for (Option o : all) {
+            double q = 0;
+            if (says != null)
+                q = says[at++];
+            else
+                for (Commander.Net n : nets) {
+                    int s = n.mean.length == 74 ? 36 : S;
+                    q += n.run(join(Arrays.copyOf(x, s), Arrays.copyOf(o.f, n.mean.length - s)), NONE) / nets.size();
+                }
+            o.p = q / heat;
+            if (mania.length() > 0 || b.coach != null) o.p += loves(o, tick);
+            top = Math.max(top, o.p);
+        }
         for (Option o : all) sum += o.p = Math.exp(o.p - top);
-        double r = Math.random() * sum; Option pick = all.get(all.size() - 1);
-        for (Option o : all) if ((r -= o.p) <= 0) { pick = o; break; }
-        pick.p /= sum; return pick;
+        double r = Math.random() * sum;
+        Option pick = all.get(all.size() - 1);
+        for (Option o : all)
+            if ((r -= o.p) <= 0) {
+                pick = o;
+                break;
+            }
+        pick.p /= sum;
+        return pick;
     }
-    private long spent; private int thoughts; String pace() { return thoughts == 0 ? "" : String.format("%.2f ms x %d", spent / 1e6 / thoughts, thoughts); }
-    private void site(Option o, float x, float y) { Site s = new Site(); s.who = o.actor.eh; s.x = x; s.y = y; s.cost = o.cost; s.key = o.key; s.row = goalRow; sites.add(s); }
-    private void paid(Option o, int tick) { ordered.put(o.actor.eh, tick + 60); pending.add(new double[]{o.cost, tick + 30}); }
+    private long spent;
+    private int thoughts;
+    String pace() { return thoughts == 0 ? "" : String.format("%.2f ms x %d", spent / 1e6 / thoughts, thoughts); }
+    private void site(Option o, float x, float y) {
+        Site s = new Site();
+        s.who = o.actor.eh;
+        s.x = x;
+        s.y = y;
+        s.cost = o.cost;
+        s.key = o.key;
+        s.row = goalRow;
+        sites.add(s);
+    }
+    private void paid(Option o, int tick) {
+        ordered.put(o.actor.eh, tick + 60);
+        pending.add(new double[] {o.cost, tick + 30});
+    }
     /** The situation: what the commander sees, and what matters for the next purchase. */
     private float[] see(int tick) {
-        Eyes e = b.eyes; float aa = 0, far = 0, efar = 0, eaa = 0, made = 0; int idle = 0;
-        for (List<y> l : Arrays.asList(e.army, e.ships, e.turrets, e.air)) for (y u : l) { Info i = Info.of(u); if (i.air) aa += i.cost; if (i.range > 250) far += i.cost; }
-        for (Eyes.Seen q : e.memory.values()) { if (q.info.range > 250) efar += q.power; if (q.info.air && (q.info.combat || q.info.turret)) eaa += q.power; }
-        for (y f : e.factories) { if (idle(f, tick)) idle++; for (Object j : ((com.corrodinggames.rts.game.units.d.l) f).dx()) { as t = ((com.corrodinggames.rts.game.units.d.j) j).g; if (t != null) made += t.c(); } }
-        return join(join(b.commander.look(tick), new float[]{e.income() / 100, lg(aa), lg(far), lg(efar), lg(eaa), lg(made), idle, lg(cash(tick))}), b.guess.now);
+        Eyes e = b.eyes;
+        float aa = 0, far = 0, efar = 0, eaa = 0, made = 0;
+        int idle = 0;
+        for (List<y> l : Arrays.asList(e.army, e.ships, e.turrets, e.air))
+            for (y u : l) {
+                Info i = Info.of(u);
+                if (i.air) aa += i.cost;
+                if (i.range > 250) far += i.cost;
+            }
+        for (Eyes.Seen q : e.memory.values()) {
+            if (q.info.range > 250) efar += q.power;
+            if (q.info.air && (q.info.combat || q.info.turret)) eaa += q.power;
+        }
+        for (y f : e.factories) {
+            if (idle(f, tick)) idle++;
+            for (Object j : ((com.corrodinggames.rts.game.units.d.l) f).dx()) {
+                as t = ((com.corrodinggames.rts.game.units.d.j) j).g;
+                if (t != null) made += t.c();
+            }
+        }
+        return join(join(b.commander.look(tick),
+                            new float[] {e.income() / 100, lg(aa), lg(far), lg(efar), lg(eaa), lg(made), idle, lg(cash(tick))}),
+                b.guess.now);
     }
     private static final float[] NONE = new float[0];
-    private static float[] join(float[] p, float[] q) { float[] r = Arrays.copyOf(p, p.length + q.length); System.arraycopy(q, 0, r, p.length, q.length); return r; }
+    private static float[] join(float[] p, float[] q) {
+        float[] r = Arrays.copyOf(p, p.length + q.length);
+        System.arraycopy(q, 0, r, p.length, q.length);
+        return r;
+    }
 
     // ---------- what can be bought ----------
     private List<Option> options(int tick, List<y> free) {
-        Map<String, Option> r = new LinkedHashMap<String, Option>(); Eyes e = b.eyes;
-        float income = Math.max(5, e.income()); int idle = 0; for (y f : e.buildings) if (f.bT() && idle(f, tick)) idle++;
-        List<y> who = new ArrayList<y>(e.buildings); who.addAll(free);
+        Map<String, Option> r = new LinkedHashMap<String, Option>();
+        Eyes e = b.eyes;
+        float income = Math.max(5, e.income());
+        int idle = 0;
+        for (y f : e.buildings)
+            if (f.bT() && idle(f, tick)) idle++;
+        List<y> who = new ArrayList<y>(e.buildings);
+        who.addAll(free);
         for (y u : who) {
             if (!u.bT()) continue;
-            boolean worker = !Info.of(u).building; List acts = u.N(); if (acts == null) continue;
+            boolean worker = !Info.of(u).building;
+            List acts = u.N();
+            if (acts == null) continue;
             for (Object q : acts) {
-                s c = (s) q; as t = c.i(); int cost = c.c(); if (cost <= 0 || cost > cash(tick) + income * 120) continue; // what two minutes of income cannot pay is not a choice yet
-                boolean place = worker && t != null && t.j(); if (worker && !place) continue;
+                s c = (s) q;
+                as t = c.i();
+                int cost = c.c();
+                if (cost <= 0 || cost > cash(tick) + income * 120)
+                    continue; // what two minutes of income cannot pay is not a choice yet
+                boolean place = worker && t != null && t.j();
+                if (worker && !place) continue;
                 if (!place && !idle(u, tick)) continue;
                 String name = t != null ? t.i() : Info.of(u).name + "+";
                 if (!place && t != null && t.j()) name = "升" + name;
                 if (!place && r.containsKey(name) || !allowed(c, u)) continue;
-                if (place && Info.of(t).extractor) { pools(r, u, t, c, cost, tick); continue; }
+                if (place && Info.of(t).extractor) {
+                    pools(r, u, t, c, cost, tick);
+                    continue;
+                }
                 if (place && r.containsKey(name)) continue;
                 add(r, name, t, u, c, cost, place, false, -1, tick);
-                if (place && !Info.of(t).name.startsWith("seaFactory") && e.home != null) add(r, name + "·前线", t, u, c, cost, true, true, -1, tick);
+                if (place && !Info.of(t).name.startsWith("seaFactory") && e.home != null)
+                    add(r, name + "·前线", t, u, c, cost, true, true, -1, tick);
             }
         }
         List<Option> l = new ArrayList<Option>(r.values());
-        lastIncome = income; lastIdle = idle; lastFree = free.size();
+        lastIncome = income;
+        lastIdle = idle;
+        lastFree = free.size();
         return l;
     }
     /** Only needed when a choice is really made, not while saving for one. */
-    private float lastIncome; private int lastIdle, lastFree;
-    private void describe(List<Option> l, int tick) { for (Option o : l) facts(o, tick, lastIncome, lastIdle, lastFree); }
-    private static boolean idle(y u) { return !(u instanceof com.corrodinggames.rts.game.units.d.l) || ((com.corrodinggames.rts.game.units.d.l) u).dy(); }
+    private float lastIncome;
+    private int lastIdle, lastFree;
+    private void describe(List<Option> l, int tick) {
+        for (Option o : l) facts(o, tick, lastIncome, lastIdle, lastFree);
+    }
+    private static boolean idle(y u) {
+        return !(u instanceof com.corrodinggames.rts.game.units.d.l) || ((com.corrodinggames.rts.game.units.d.l) u).dy();
+    }
     private static boolean allowed(s c, y u) { return !c.m(u) && c.b(u); }
-    private void add(Map<String, Option> r, String key, as t, y u, s c, int cost, boolean place, boolean front, int pool, int tick) {
-        Integer w = ban.get(key); if (w != null && tick < w) return;
-        Option o = new Option(); o.key = key; o.type = t; o.actor = u; o.act = c; o.cost = cost; o.place = place; o.front = front; o.pool = pool; r.put(key, o);
+    private void add(
+            Map<String, Option> r, String key, as t, y u, s c, int cost, boolean place, boolean front, int pool, int tick) {
+        Integer w = ban.get(key);
+        if (w != null && tick < w) return;
+        Option o = new Option();
+        o.key = key;
+        o.type = t;
+        o.actor = u;
+        o.act = c;
+        o.cost = cost;
+        o.place = place;
+        o.front = front;
+        o.pool = pool;
+        r.put(key, o);
     }
     /** Two mines to pick from: the closest one, and the one furthest towards the enemy. */
     private void pools(Map<String, Option> r, y w, as t, s c, int cost, int tick) {
-        int near = -1, far = -1; float nd = Float.MAX_VALUE, fd = Float.MAX_VALUE;
+        int near = -1, far = -1;
+        float nd = Float.MAX_VALUE, fd = Float.MAX_VALUE;
         for (int i = 0; i < b.macro.pools.size(); i++) {
-            float[] p = b.macro.pools.get(i); if (!b.macro.open(i, tick) || b.ferry.target(i) || !Game.reach(b.me, w.eo, w.ep, p[0], p[1], w.h())) continue;
-            float d = Game.dist(p[0], p[1], w.eo, w.ep), g = Game.dist(p[0], p[1], b.enemyX, b.enemyY); if (d < nd) { nd = d; near = i; } if (g < fd) { fd = g; far = i; }
+            float[] p = b.macro.pools.get(i);
+            if (!b.macro.open(i, tick) || b.ferry.target(i) || !Game.reach(b.me, w.eo, w.ep, p[0], p[1], w.h())) continue;
+            float d = Game.dist(p[0], p[1], w.eo, w.ep), g = Game.dist(p[0], p[1], b.enemyX, b.enemyY);
+            if (d < nd) {
+                nd = d;
+                near = i;
+            }
+            if (g < fd) {
+                fd = g;
+                far = i;
+            }
         }
-        Option had = r.get(t.i()); if (near >= 0 && (had == null || had.pool >= 0 && nd < Game.dist(b.macro.pools.get(had.pool)[0], b.macro.pools.get(had.pool)[1], had.actor.eo, had.actor.ep))) add(r, t.i(), t, w, c, cost, true, false, near, tick);
-        if (far >= 0 && far != near && !r.containsKey(t.i() + "·前线")) add(r, t.i() + "·前线", t, w, c, cost, true, true, far, tick);
+        Option had = r.get(t.i());
+        if (near >= 0
+                && (had == null
+                        || had.pool >= 0
+                                && nd < Game.dist(b.macro.pools.get(had.pool)[0], b.macro.pools.get(had.pool)[1], had.actor.eo,
+                                           had.actor.ep)))
+            add(r, t.i(), t, w, c, cost, true, false, near, tick);
+        if (far >= 0 && far != near && !r.containsKey(t.i() + "·前线"))
+            add(r, t.i() + "·前线", t, w, c, cost, true, true, far, tick);
     }
 
     // ---------- learning by watching (training only) ----------
-    /** Follows the hand-written rules at work: before each order, what else could have been bought? Every such moment becomes one example "in this
-     *  situation, out of these, a good player went for that". */
-    static Buyer watcher(Brain b) { if (!Boolean.getBoolean("rwbrain.rows") || System.getProperty("rwbrain.log") == null) return null; return Game.tap[b.me.k] = new Buyer(b, "random"); }
-    private static final class Moment { int tick; float[] x; List<Option> all; }
-    private final List<Moment> moments = new ArrayList<Moment>(); private int missed, taken;
-    private Moment moment(int tick) { Moment m = new Moment(); m.tick = tick; m.x = see(tick); m.all = options(tick, b.macro.unemployed()); describe(m.all, tick); return m; }
+    /**
+     * Follows the hand-written rules at work: before each order, what else could have been bought? Every such moment becomes one
+     * example "in this situation, out of these, a good player went for that".
+     */
+    static Buyer watcher(Brain b) {
+        if (!Boolean.getBoolean("rwbrain.rows") || System.getProperty("rwbrain.log") == null) return null;
+        return Game.tap[b.me.k] = new Buyer(b, "random");
+    }
+    private static final class Moment {
+        int tick;
+        float[] x;
+        List<Option> all;
+    }
+    private final List<Moment> moments = new ArrayList<Moment>();
+    private int missed, taken;
+    private Moment moment(int tick) {
+        Moment m = new Moment();
+        m.tick = tick;
+        m.x = see(tick);
+        m.all = options(tick, b.macro.unemployed());
+        describe(m.all, tick);
+        return m;
+    }
     /** Same rhythm as our own thinking: right after a purchase, and again every 12 seconds while saving. */
-    void before(int tick) { if (moments.isEmpty()) moments.add(moment(tick)); }
-    void watch(int tick) { sites(tick); if (moments.isEmpty() || tick - moments.get(moments.size() - 1).tick >= 60 * 12) moments.add(moment(tick)); if (moments.size() > 10) moments.remove(0); }
+    void before(int tick) {
+        if (moments.isEmpty()) moments.add(moment(tick));
+    }
+    void watch(int tick) {
+        sites(tick);
+        if (moments.isEmpty() || tick - moments.get(moments.size() - 1).tick >= 60 * 12) moments.add(moment(tick));
+        if (moments.size() > 10) moments.remove(0);
+    }
     void saw(y u, as t, boolean place, float x, float y, int tick) {
-        String key = t != null ? t.i() : Info.of(u).name + "+"; if (!place && t != null && t.j()) key = "升" + key;
-        boolean any = false; Option got = null;
+        String key = t != null ? t.i() : Info.of(u).name + "+";
+        if (!place && t != null && t.j()) key = "升" + key;
+        boolean any = false;
+        Option got = null;
         for (int n = 0; n < 2 && !any; n++) {
-            if (n == 1) { moments.clear(); moments.add(moment(tick)); } // it only became possible just now
-            for (Moment m : moments) { Option o = find(m.all, key, place, x, y); if (o != null) { row(m.tick, m.x, m.all, o, -1); got = o; any = true; } }
+            if (n == 1) {
+                moments.clear();
+                moments.add(moment(tick));
+            } // it only became possible just now
+            for (Moment m : moments) {
+                Option o = find(m.all, key, place, x, y);
+                if (o != null) {
+                    row(m.tick, m.x, m.all, o, -1);
+                    got = o;
+                    any = true;
+                }
+            }
         }
-        moments.clear(); taken++; if (got == null) { missed++; System.out.println("WATCH missed " + key + " " + missed + "/" + taken); return; }
-        Option o = new Option(); o.key = got.key; o.actor = u; o.cost = got.cost; if (place) site(o, x, y); else paid(o, tick);
+        moments.clear();
+        taken++;
+        if (got == null) {
+            missed++;
+            System.out.println("WATCH missed " + key + " " + missed + "/" + taken);
+            return;
+        }
+        Option o = new Option();
+        o.key = got.key;
+        o.actor = u;
+        o.cost = got.cost;
+        if (place)
+            site(o, x, y);
+        else
+            paid(o, tick);
     }
     private Option find(List<Option> all, String key, boolean place, float x, float y) {
-        Option near = null, far = null; for (Option o : all) if (o.key.equals(key)) near = o; else if (o.key.equals(key + "·前线")) far = o;
+        Option near = null, far = null;
+        for (Option o : all)
+            if (o.key.equals(key))
+                near = o;
+            else if (o.key.equals(key + "·前线"))
+                far = o;
         if (!place || far == null || near == null) return near != null ? near : place ? far : null;
-        if (near.pool >= 0) { float[] p = b.macro.pools.get(near.pool), q = b.macro.pools.get(far.pool); return Game.d2(p[0], p[1], x, y) <= Game.d2(q[0], q[1], x, y) ? near : far; }
-        float[] f = front(); y h = b.eyes.home; return f != null && h != null && Game.dist(f[0], f[1], x, y) < 300 && Game.dist(h.eo, h.ep, x, y) > 450 ? far : near;
+        if (near.pool >= 0) {
+            float[] p = b.macro.pools.get(near.pool), q = b.macro.pools.get(far.pool);
+            return Game.d2(p[0], p[1], x, y) <= Game.d2(q[0], q[1], x, y) ? near : far;
+        }
+        float[] f = front();
+        y h = b.eyes.home;
+        return f != null && h != null && Game.dist(f[0], f[1], x, y) < 300 && Game.dist(h.eo, h.ep, x, y) > 450 ? far : near;
     }
 
     // ---------- the plain facts about a choice ----------
     private static float lg(double v) { return (float) (Math.log(1 + Math.max(0, v) / 500)); }
     private void facts(Option o, int tick, float income, int idle, int workers) {
-        Eyes e = b.eyes; float[] f = new float[A]; Info i = Info.of(o.type != null ? o.type : o.actor.r()); String n = i.name; boolean up = !o.place && (o.type == null || i.building); int k = 0;
-        f[k++] = !up && !o.place ? 1 : 0; f[k++] = o.place && !o.front ? 1 : 0; f[k++] = o.place && o.front ? 1 : 0; f[k++] = up ? 1 : 0;
-        f[k++] = lg(o.cost); f[k++] = Math.min(3, o.cost / (float) (Math.max(0, cash(tick)) + 1)); f[k++] = Math.min(2, (float) Math.max(0, o.cost - cash(tick)) / income / 60);
-        f[k++] = i.extractor ? 1 : 0; f[k++] = n.startsWith("fabricator") ? 1 : 0; f[k++] = n.startsWith("landFactory") ? 1 : 0; f[k++] = n.startsWith("airFactory") ? 1 : 0; f[k++] = n.startsWith("seaFactory") ? 1 : 0;
-        f[k++] = n.startsWith("mechFactory") ? 1 : 0; f[k++] = n.startsWith("experimental") && i.building ? 1 : 0; f[k++] = i.turret && i.ground ? 1 : 0; f[k++] = i.turret && i.air ? 1 : 0; f[k++] = i.building && !i.extractor && !i.turret && !n.contains("Factory") && !n.startsWith("fabricator") ? 1 : 0;
-        f[k++] = i.builder ? 1 : 0; f[k++] = i.scout ? 1 : 0; f[k++] = !i.building && !i.attacks && !i.builder && !i.scout ? 1 : 0; f[k++] = i.flies ? 1 : 0; f[k++] = i.naval ? 1 : 0; f[k++] = i.hover ? 1 : 0;
-        f[k++] = i.combat && i.ground ? 1 : 0; f[k++] = i.combat && i.air ? 1 : 0; f[k++] = i.range / 200; f[k++] = i.speed; f[k++] = i.hp / Math.max(100, i.cost); f[k++] = n.contains("T3") ? 1 : n.contains("T2") ? 0.5f : 0;
-        int same = 0; float kind = 0, all = 1; for (List<y> l : Arrays.asList(e.army, e.air, e.ships, e.buildings, e.builders, e.scouts, e.ferries)) for (y u : l) { Info x = Info.of(u); if (x.name.equals(n)) same++; if (x.combat) { all += x.cost; if (i.combat && x.flies == i.flies && x.naval == i.naval && x.air == i.air && (x.range > 250) == (i.range > 250)) kind += x.cost; } }
-        if (o.type != null) for (y u : e.factories) same += ((com.corrodinggames.rts.game.units.d.l) u).h(o.type); // already on order
-        f[k++] = (float) Math.log(1 + same); f[k++] = kind / all;
-        float[] p = o.pool >= 0 ? b.macro.pools.get(o.pool) : null; f[k++] = p == null ? 0 : Game.dist(p[0], p[1], o.actor.eo, o.actor.ep) / 1000; f[k++] = p == null ? 0 : lg(e.danger(p[0], p[1], 400, tick)); f[k++] = p == null || e.home == null ? 0 : Game.dist(p[0], p[1], b.enemyX, b.enemyY) / Math.max(300, Game.dist(e.home.eo, e.home.ep, b.enemyX, b.enemyY));
-        f[k++] = idle; f[k++] = workers; f[k++] = income / 100; f[k++] = e.unfinished; for (float v : b.match.of(i, tick)) f[k++] = v;
+        Eyes e = b.eyes;
+        float[] f = new float[A];
+        Info i = Info.of(o.type != null ? o.type : o.actor.r());
+        String n = i.name;
+        boolean up = !o.place && (o.type == null || i.building);
+        int k = 0;
+        f[k++] = !up && !o.place ? 1 : 0;
+        f[k++] = o.place && !o.front ? 1 : 0;
+        f[k++] = o.place && o.front ? 1 : 0;
+        f[k++] = up ? 1 : 0;
+        f[k++] = lg(o.cost);
+        f[k++] = Math.min(3, o.cost / (float) (Math.max(0, cash(tick)) + 1));
+        f[k++] = Math.min(2, (float) Math.max(0, o.cost - cash(tick)) / income / 60);
+        f[k++] = i.extractor ? 1 : 0;
+        f[k++] = n.startsWith("fabricator") ? 1 : 0;
+        f[k++] = n.startsWith("landFactory") ? 1 : 0;
+        f[k++] = n.startsWith("airFactory") ? 1 : 0;
+        f[k++] = n.startsWith("seaFactory") ? 1 : 0;
+        f[k++] = n.startsWith("mechFactory") ? 1 : 0;
+        f[k++] = n.startsWith("experimental") && i.building ? 1 : 0;
+        f[k++] = i.turret && i.ground ? 1 : 0;
+        f[k++] = i.turret && i.air ? 1 : 0;
+        f[k++] = i.building && !i.extractor && !i.turret && !n.contains("Factory") && !n.startsWith("fabricator") ? 1 : 0;
+        f[k++] = i.builder ? 1 : 0;
+        f[k++] = i.scout ? 1 : 0;
+        f[k++] = !i.building && !i.attacks && !i.builder && !i.scout ? 1 : 0;
+        f[k++] = i.flies ? 1 : 0;
+        f[k++] = i.naval ? 1 : 0;
+        f[k++] = i.hover ? 1 : 0;
+        f[k++] = i.combat && i.ground ? 1 : 0;
+        f[k++] = i.combat && i.air ? 1 : 0;
+        f[k++] = i.range / 200;
+        f[k++] = i.speed;
+        f[k++] = i.hp / Math.max(100, i.cost);
+        f[k++] = n.contains("T3") ? 1 : n.contains("T2") ? 0.5f : 0;
+        int same = 0;
+        float kind = 0, all = 1;
+        for (List<y> l : Arrays.asList(e.army, e.air, e.ships, e.buildings, e.builders, e.scouts, e.ferries))
+            for (y u : l) {
+                Info x = Info.of(u);
+                if (x.name.equals(n)) same++;
+                if (x.combat) {
+                    all += x.cost;
+                    if (i.combat && x.flies == i.flies && x.naval == i.naval && x.air == i.air
+                            && (x.range > 250) == (i.range > 250))
+                        kind += x.cost;
+                }
+            }
+        if (o.type != null)
+            for (y u : e.factories) same += ((com.corrodinggames.rts.game.units.d.l) u).h(o.type); // already on order
+        f[k++] = (float) Math.log(1 + same);
+        f[k++] = kind / all;
+        float[] p = o.pool >= 0 ? b.macro.pools.get(o.pool) : null;
+        f[k++] = p == null ? 0 : Game.dist(p[0], p[1], o.actor.eo, o.actor.ep) / 1000;
+        f[k++] = p == null ? 0 : lg(e.danger(p[0], p[1], 400, tick));
+        f[k++] = p == null || e.home == null
+                ? 0
+                : Game.dist(p[0], p[1], b.enemyX, b.enemyY) / Math.max(300, Game.dist(e.home.eo, e.home.ep, b.enemyX, b.enemyY));
+        f[k++] = idle;
+        f[k++] = workers;
+        f[k++] = income / 100;
+        f[k++] = e.unfinished;
+        for (float v : b.match.of(i, tick)) f[k++] = v;
         o.f = f;
     }
 
@@ -215,26 +602,80 @@ final class Buyer {
         if (!o.place) return Game.run(b.me, o.actor, o.act);
         if (o.pool >= 0) return b.macro.mine(o.actor, o.type, o.pool, tick);
         if (Info.of(o.type).name.startsWith("seaFactory")) return b.macro.placeSea(o.actor, tick);
-        float[] c = o.front ? front() : null; y h = b.eyes.home; if (c == null) c = h == null ? new float[]{o.actor.eo, o.actor.ep} : new float[]{h.eo, h.ep};
+        float[] c = o.front ? front() : null;
+        y h = b.eyes.home;
+        if (c == null) c = h == null ? new float[] {o.actor.eo, o.actor.ep} : new float[] {h.eo, h.ep};
         return b.macro.placeNear(o.actor, o.type, tick, c[0], c[1], o.front ? 50 : 100, o.front ? 260 : 450);
     }
     /** Our building closest to the enemy. */
-    private float[] front() { y r = null; float d = Float.MAX_VALUE; for (y x : b.eyes.buildings) { float q = Game.d2(x.eo, x.ep, b.enemyX, b.enemyY); if (q < d) { d = q; r = x; } } return r == null ? null : new float[]{r.eo, r.ep}; }
+    private float[] front() {
+        y r = null;
+        float d = Float.MAX_VALUE;
+        for (y x : b.eyes.buildings) {
+            float q = Game.d2(x.eo, x.ep, b.enemyX, b.enemyY);
+            if (q < d) {
+                d = q;
+                r = x;
+            }
+        }
+        return r == null ? null : new float[] {r.eo, r.ep};
+    }
 
-    /** One decision: second, number of choices, the one taken, its odds; then the situation and every choice, all in hundredths. */
+    /**
+     * One decision: second, number of choices, the one taken, its odds; then the situation and every choice, all in hundredths.
+     */
     private void row(int tick, float[] x, List<Option> all, Option took, double p) {
-        String dir = System.getProperty("rwbrain.log"); if (dir == null || !Boolean.getBoolean("rwbrain.rows")) return;
+        String dir = System.getProperty("rwbrain.log");
+        if (dir == null || !Boolean.getBoolean("rwbrain.rows")) return;
         try {
-            if (out == null) { new File(dir).mkdirs(); out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(new File(dir, "team" + b.me.k + ".buys")))); }
-            out.writeShort(tick / 60); out.writeShort(all.size()); out.writeShort(all.indexOf(took)); out.writeShort((int) Math.round(p * 30000));
-            for (float v : x) hundredth(v); for (Option o : all) for (float v : o.f) hundredth(v); out.flush(); rows++;
-            if (field != null && p >= 0) { if (fields == null) { fields = new DataOutputStream(new java.util.zip.DeflaterOutputStream(new FileOutputStream(new File(dir, "team" + b.me.k + ".fields")), new java.util.zip.Deflater(4), 1 << 15)); final DataOutputStream q = fields; Runtime.getRuntime().addShutdownHook(new Thread() { public void run() { try { q.close(); } catch (IOException e) { } if (mind != null) System.out.println("MIND " + pace()); } }); } World.write(fields, field); }
-        } catch (IOException e) { throw new IllegalStateException(e); }
+            if (out == null) {
+                new File(dir).mkdirs();
+                out = new DataOutputStream(
+                        new BufferedOutputStream(new FileOutputStream(new File(dir, "team" + b.me.k + ".buys"))));
+            }
+            out.writeShort(tick / 60);
+            out.writeShort(all.size());
+            out.writeShort(all.indexOf(took));
+            out.writeShort((int) Math.round(p * 30000));
+            for (float v : x) hundredth(v);
+            for (Option o : all)
+                for (float v : o.f) hundredth(v);
+            out.flush();
+            rows++;
+            if (field != null && p >= 0) {
+                if (fields == null) {
+                    fields = new DataOutputStream(new java.util.zip.DeflaterOutputStream(
+                            new FileOutputStream(new File(dir, "team" + b.me.k + ".fields")), new java.util.zip.Deflater(4),
+                            1 << 15));
+                    final DataOutputStream q = fields;
+                    Runtime.getRuntime().addShutdownHook(new Thread() {
+                        public void run() {
+                            try {
+                                q.close();
+                            } catch (IOException e) {}
+                            if (mind != null) System.out.println("MIND " + pace());
+                        }
+                    });
+                }
+                World.write(fields, field);
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
     /** Which of those decisions really became a purchase. */
     private void done(int row, String key, int tick) {
         if (out == null || moments.size() > 0) return;
-        try { if (done == null) done = new OutputStreamWriter(new FileOutputStream(new File(System.getProperty("rwbrain.log"), "team" + b.me.k + ".done.csv")), "UTF-8"); done.write(row + "," + key + "," + tick / 60 + "\n"); done.flush(); } catch (IOException e) { throw new IllegalStateException(e); }
+        try {
+            if (done == null)
+                done = new OutputStreamWriter(
+                        new FileOutputStream(new File(System.getProperty("rwbrain.log"), "team" + b.me.k + ".done.csv")),
+                        "UTF-8");
+            done.write(row + "," + key + "," + tick / 60 + "\n");
+            done.flush();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
     private void hundredth(float v) throws IOException { out.writeShort(Math.max(-32000, Math.min(32000, Math.round(v * 100)))); }
 }

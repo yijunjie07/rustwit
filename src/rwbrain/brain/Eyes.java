@@ -10,12 +10,18 @@ import java.util.*;
 /** What this team may legally know: its own units, enemies in sight now, and memories of enemies seen before. */
 final class Eyes {
     static final class Seen {
-        am unit; Info info; float x, y, power; int tick; boolean visible;
-        private float[] near, far; private boolean looked;
+        am unit;
+        Info info;
+        float x, y, power;
+        int tick;
+        boolean visible;
+        private float[] near, far;
+        private boolean looked;
     }
     final a me;
     final List<y> builders = new ArrayList<y>(), factories = new ArrayList<y>(), extractors = new ArrayList<y>(),
-        army = new ArrayList<y>(), scouts = new ArrayList<y>(), air = new ArrayList<y>(), ships = new ArrayList<y>(), ferries = new ArrayList<y>(), buildings = new ArrayList<y>(), turrets = new ArrayList<y>();
+                  army = new ArrayList<y>(), scouts = new ArrayList<y>(), air = new ArrayList<y>(), ships = new ArrayList<y>(),
+                  ferries = new ArrayList<y>(), buildings = new ArrayList<y>(), turrets = new ArrayList<y>();
     final List<Seen> visible = new ArrayList<Seen>();
     final LinkedHashMap<Long, Seen> memory = new LinkedHashMap<Long, Seen>();
     int unfinished;
@@ -25,90 +31,189 @@ final class Eyes {
     Eyes(a me) { this.me = me; }
 
     void scan(int tick) {
-        builders.clear(); factories.clear(); extractors.clear(); army.clear(); scouts.clear(); air.clear(); ships.clear(); ferries.clear(); buildings.clear(); turrets.clear(); visible.clear();
-        unfinished = 0; armyPower = 0; home = null;
+        builders.clear();
+        factories.clear();
+        extractors.clear();
+        army.clear();
+        scouts.clear();
+        air.clear();
+        ships.clear();
+        ferries.clear();
+        buildings.clear();
+        turrets.clear();
+        visible.clear();
+        unfinished = 0;
+        armyPower = 0;
+        home = null;
         purse(tick);
         for (Seen s : memory.values()) s.visible = false;
         am[] us = am.bE.a();
         for (int k = 0, size = am.bE.size(); k < size; k++) {
             am u = us[k];
             if (!(u instanceof y) || u.bV || u.u() || u.bX == null) continue;
-            if (u.bX == me) own((y) u); else if (me.c(u.bX) && u.d((n) me) && u.cN == null) enemy(u, tick);
+            if (u.bX == me)
+                own((y) u);
+            else if (me.c(u.bX) && u.d((n) me) && u.cN == null)
+                enemy(u, tick);
         }
         if (home == null && !buildings.isEmpty()) home = buildings.get(0);
         // forget what we can see is no longer there, and mobile units we lost track of long ago
         for (Iterator<Seen> it = memory.values().iterator(); it.hasNext();) {
             Seen s = it.next();
             if (s.visible) continue;
-            if (Game.visible(me, s.x, s.y) && (s.info.building || tick - s.tick > 120) || !s.info.building && tick - s.tick > 60 * 150) it.remove();
+            if (Game.visible(me, s.x, s.y) && (s.info.building || tick - s.tick > 120)
+                    || !s.info.building && tick - s.tick > 60 * 150)
+                it.remove();
         }
     }
 
-    private double had = -1, earned; private int since; private float rate = 20;
+    private double had = -1, earned;
+    private int since;
+    private float rate = 20;
     /** Money per second, simply watched: what came in during the last ten seconds. */
     float income() { return rate; }
     private void purse(int tick) {
-        if (had >= 0 && me.o > had) earned += me.o - had; had = me.o;
-        if (tick - since >= 600) { if (since > 0) rate = (float) (earned / ((tick - since) / 60.0)); earned = 0; since = tick; }
+        if (had >= 0 && me.o > had) earned += me.o - had;
+        had = me.o;
+        if (tick - since >= 600) {
+            if (since > 0) rate = (float) (earned / ((tick - since) / 60.0));
+            earned = 0;
+            since = tick;
+        }
     }
 
     private void own(y u) {
         Info i = Info.of(u);
         if (i.building) {
             buildings.add(u);
-            if (!u.bT()) { unfinished++; if (i.extractor) extractors.add(u); return; }
+            if (!u.bT()) {
+                unfinished++;
+                if (i.extractor) extractors.add(u);
+                return;
+            }
             if (i.name.equals("commandCenter")) home = u;
             if (i.extractor) extractors.add(u);
             if (i.turret && u != home) turrets.add(u);
             if (i.factory && u instanceof l) factories.add(u);
         } else if (u.bT()) {
-            if (i.builder) builders.add(u); else if (i.scout) scouts.add(u);
-            else if (i.name.equals("hovercraft")) ferries.add(u);
-            else if (i.combat && i.flies) air.add(u);
-            else if (i.combat && i.naval) ships.add(u);
-            else if (i.combat) { army.add(u); armyPower += Info.power(u); }
+            if (i.builder)
+                builders.add(u);
+            else if (i.scout)
+                scouts.add(u);
+            else if (i.name.equals("hovercraft"))
+                ferries.add(u);
+            else if (i.combat && i.flies)
+                air.add(u);
+            else if (i.combat && i.naval)
+                ships.add(u);
+            else if (i.combat) {
+                army.add(u);
+                armyPower += Info.power(u);
+            }
         }
     }
 
     private void enemy(am u, int tick) {
         Info i = Info.of(u);
         Seen s = memory.get(u.eh);
-        if (s == null) { s = new Seen(); memory.put(u.eh, s); }
-        s.unit = u; s.info = i; s.x = u.eo; s.y = u.ep; s.power = Info.power(u); s.tick = tick; s.visible = true;
+        if (s == null) {
+            s = new Seen();
+            memory.put(u.eh, s);
+        }
+        s.unit = u;
+        s.info = i;
+        s.x = u.eo;
+        s.y = u.ep;
+        s.power = Info.power(u);
+        s.tick = tick;
+        s.visible = true;
         visible.add(s);
     }
 
     /** Where ground units can stand and still hit something they cannot drive to (a hilltop, the far bank); null if nowhere. */
     float[] stand(Seen s, boolean artillery) {
         if (home == null || !s.info.building) return null;
-        if (!s.looked) { s.looked = true; s.near = spot(s, 125); s.far = s.near != null ? s.near : spot(s, 235); }
+        if (!s.looked) {
+            s.looked = true;
+            s.near = spot(s, 125);
+            s.far = s.near != null ? s.near : spot(s, 235);
+        }
         return artillery ? s.far : s.near;
     }
     private float[] spot(Seen s, float r) {
-        float[] best = null; float bd = Float.MAX_VALUE;
+        float[] best = null;
+        float bd = Float.MAX_VALUE;
         for (int k = 0; k < 24; k++) {
             float x = s.x + (float) Math.cos(k * Math.PI / 12) * r, y = s.y + (float) Math.sin(k * Math.PI / 12) * r;
-            if (x < 20 || y < 20 || x > Game.width() - 20 || y > Game.height() - 20 || !Game.reach(me, home.eo, home.ep, x, y, Game.LAND)) continue;
-            float d = Game.d2(x, y, home.eo, home.ep); if (d < bd) { bd = d; best = new float[]{x, y}; }
+            if (x < 20 || y < 20 || x > Game.width() - 20 || y > Game.height() - 20
+                    || !Game.reach(me, home.eo, home.ep, x, y, Game.LAND))
+                continue;
+            float d = Game.d2(x, y, home.eo, home.ep);
+            if (d < bd) {
+                bd = d;
+                best = new float[] {x, y};
+            }
         }
         return best;
     }
-    boolean artillery() { float p = 0; for (y u : army) if (Info.of(u).range > 250) p += Info.power(u); return p > 1500; }
+    boolean artillery() {
+        float p = 0;
+        for (y u : army)
+            if (Info.of(u).range > 250) p += Info.power(u);
+        return p > 1500;
+    }
 
-    float visiblePower(float x, float y, float r) { float p = 0; for (Seen s : visible) if (Game.d2(s.x, s.y, x, y) < r * r) p += s.power; return p; }
+    float visiblePower(float x, float y, float r) {
+        float p = 0;
+        for (Seen s : visible)
+            if (Game.d2(s.x, s.y, x, y) < r * r) p += s.power;
+        return p;
+    }
     /** Remembered danger near a point; old sightings of mobile units count less. */
     float danger(float x, float y, float r, int tick) {
         float p = 0;
-        for (Seen s : memory.values()) if (Game.d2(s.x, s.y, x, y) < r * r)
-            p += s.info.building ? s.power : s.power * Math.max(0.1f, 1 - (tick - s.tick) / 5400f);
+        for (Seen s : memory.values())
+            if (Game.d2(s.x, s.y, x, y) < r * r)
+                p += s.info.building ? s.power : s.power * Math.max(0.1f, 1 - (tick - s.tick) / 5400f);
         return p;
     }
-    float turretPower(float x, float y, float r) { float p = 0; for (Seen s : visible) if (s.info.turret && Game.d2(s.x, s.y, x, y) < r * r) p += s.power; return p; }
-    float ownPower(float x, float y, float r) { float p = 0; for (y u : army) if (Game.d2(u.eo, u.ep, x, y) < r * r) p += Info.power(u); return p; }
-    float enemyArmy() { float p = 0; for (Seen s : memory.values()) if (s.info.combat) p += s.power; return p; }
+    float turretPower(float x, float y, float r) {
+        float p = 0;
+        for (Seen s : visible)
+            if (s.info.turret && Game.d2(s.x, s.y, x, y) < r * r) p += s.power;
+        return p;
+    }
+    float ownPower(float x, float y, float r) {
+        float p = 0;
+        for (y u : army)
+            if (Game.d2(u.eo, u.ep, x, y) < r * r) p += Info.power(u);
+        return p;
+    }
+    float enemyArmy() {
+        float p = 0;
+        for (Seen s : memory.values())
+            if (s.info.combat) p += s.power;
+        return p;
+    }
     /** Remembered enemy fire power that can shoot at aircraft near a point. */
-    float antiAir(float x, float y, float r) { float p = 0; for (Seen s : memory.values()) if (s.info.air && Game.d2(s.x, s.y, x, y) < r * r) p += s.info.name.contains("ntiAir") ? s.power * 1.5f : s.power * 0.7f; return p; }
+    float antiAir(float x, float y, float r) {
+        float p = 0;
+        for (Seen s : memory.values())
+            if (s.info.air && Game.d2(s.x, s.y, x, y) < r * r)
+                p += s.info.name.contains("ntiAir") ? s.power * 1.5f : s.power * 0.7f;
+        return p;
+    }
     /** Enemy fighting power without ships: what our ground army has to beat. */
-    float enemyLand() { float p = 0; for (Seen s : memory.values()) if (s.info.combat && !s.info.naval) p += s.power; return p; }
-    float enemyAir() { float p = 0; for (Seen s : memory.values()) if (s.info.combat && s.info.flies) p += s.power; return p; }
+    float enemyLand() {
+        float p = 0;
+        for (Seen s : memory.values())
+            if (s.info.combat && !s.info.naval) p += s.power;
+        return p;
+    }
+    float enemyAir() {
+        float p = 0;
+        for (Seen s : memory.values())
+            if (s.info.combat && s.info.flies) p += s.power;
+        return p;
+    }
 }

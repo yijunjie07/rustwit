@@ -7,9 +7,15 @@ public final class Hook {
     static {
         java.io.File f = new java.io.File("rw-brain/settings.properties");
         if (f.isFile()) try {
-            java.util.Properties p = new java.util.Properties(); java.io.Reader r = new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"); p.load(r); r.close();
-            for (String k : p.stringPropertyNames()) if (k.startsWith("rwbrain.") && System.getProperty(k) == null) System.setProperty(k, p.getProperty(k));
-        } catch (java.io.IOException x) { System.out.println("BRAIN settings " + x); }
+                java.util.Properties p = new java.util.Properties();
+                java.io.Reader r = new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8");
+                p.load(r);
+                r.close();
+                for (String k : p.stringPropertyNames())
+                    if (k.startsWith("rwbrain.") && System.getProperty(k) == null) System.setProperty(k, p.getProperty(k));
+            } catch (java.io.IOException x) {
+                System.out.println("BRAIN settings " + x);
+            }
     }
     public static long seed() { return Double.doubleToLongBits(Math.random()); }
     private static final boolean DRILL = Boolean.getBoolean("rwbrain.drill");
@@ -17,9 +23,13 @@ public final class Hook {
     public static boolean tick(Object ai, float dt) {
         if (broken) return false;
         if (DRILL) return true;
-        try { return rwbrain.brain.Brain.tick(ai); }
-        catch (Throwable t) { // never take the game down: hand the team back to the vanilla AI
-            broken = true; System.out.println("BRAIN ERROR " + t); t.printStackTrace(); return false;
+        try {
+            return rwbrain.brain.Brain.tick(ai);
+        } catch (Throwable t) { // never take the game down: hand the team back to the vanilla AI
+            broken = true;
+            System.out.println("BRAIN ERROR " + t);
+            t.printStackTrace();
+            return false;
         }
     }
 }

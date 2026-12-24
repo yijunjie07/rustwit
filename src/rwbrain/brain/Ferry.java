@@ -6,50 +6,107 @@ import java.util.*;
 
 /** Hovercraft carry builders to resource pools on other islands, then fetch them for the next one. */
 final class Ferry {
-    static final class Trip { long passenger; int pool; float x, y; int since, next; boolean loaded; }
+    static final class Trip {
+        long passenger;
+        int pool;
+        float x, y;
+        int since, next;
+        boolean loaded;
+    }
     private final Brain b;
     final Map<Long, Trip> trips = new LinkedHashMap<Long, Trip>();
     Ferry(Brain b) { this.b = b; }
 
-    boolean booked(y w) { for (Trip t : trips.values()) if (t.passenger == w.eh) return true; return false; }
-    boolean target(int pool) { for (Trip t : trips.values()) if (t.pool == pool) return true; return false; }
-    int aboard() { int n = 0; for (y f : b.eyes.ferries) n += ((ak) f).bB(); return n; }
+    boolean booked(y w) {
+        for (Trip t : trips.values())
+            if (t.passenger == w.eh) return true;
+        return false;
+    }
+    boolean target(int pool) {
+        for (Trip t : trips.values())
+            if (t.pool == pool) return true;
+        return false;
+    }
+    int aboard() {
+        int n = 0;
+        for (y f : b.eyes.ferries) n += ((ak) f).bB();
+        return n;
+    }
 
     void step(int tick) {
-        Set<Long> alive = new HashSet<Long>(); for (y f : b.eyes.ferries) alive.add(f.eh);
-        for (Iterator<Map.Entry<Long, Trip>> it = trips.entrySet().iterator(); it.hasNext();) { Map.Entry<Long, Trip> t = it.next(); if (!alive.contains(t.getKey())) { b.macro.avoid(t.getValue().pool, tick + 60 * 120); it.remove(); } }
+        Set<Long> alive = new HashSet<Long>();
+        for (y f : b.eyes.ferries) alive.add(f.eh);
+        for (Iterator<Map.Entry<Long, Trip>> it = trips.entrySet().iterator(); it.hasNext();) {
+            Map.Entry<Long, Trip> t = it.next();
+            if (!alive.contains(t.getKey())) {
+                b.macro.avoid(t.getValue().pool, tick + 60 * 120);
+                it.remove();
+            }
+        }
         for (y f : b.eyes.ferries) {
-            Trip t = trips.get(f.eh); int load = ((ak) f).bB();
-            if (t == null) { if (tick % 60 < 10 || load > 0) plan(f, load, tick); continue; }
-            if (load > 0 && !t.loaded) { t.loaded = true; t.since = tick; t.next = 0; }
-            if (t.loaded && load == 0) { trips.remove(f.eh); continue; }
-            if (tick - t.since > 60 * 90) { b.macro.avoid(t.pool, tick + 60 * 120); trips.remove(f.eh); continue; }
+            Trip t = trips.get(f.eh);
+            int load = ((ak) f).bB();
+            if (t == null) {
+                if (tick % 60 < 10 || load > 0) plan(f, load, tick);
+                continue;
+            }
+            if (load > 0 && !t.loaded) {
+                t.loaded = true;
+                t.since = tick;
+                t.next = 0;
+            }
+            if (t.loaded && load == 0) {
+                trips.remove(f.eh);
+                continue;
+            }
+            if (tick - t.since > 60 * 90) {
+                b.macro.avoid(t.pool, tick + 60 * 120);
+                trips.remove(f.eh);
+                continue;
+            }
             if (tick < t.next) continue;
             t.next = tick + 60;
             if (!t.loaded) {
-                y p = null; for (y w : b.eyes.builders) if (w.eh == t.passenger) p = w;
-                if (p == null) { trips.remove(f.eh); continue; }
+                y p = null;
+                for (y w : b.eyes.builders)
+                    if (w.eh == t.passenger) p = w;
+                if (p == null) {
+                    trips.remove(f.eh);
+                    continue;
+                }
                 if (Game.d2(f.eo, f.ep, p.eo, p.ep) > 100 * 100) Game.move(b.me, Collections.singletonList(f), p.eo, p.ep);
                 Game.board(b.me, p, f);
-            } else if (Game.d2(f.eo, f.ep, t.x, t.y) < 80 * 80) Game.unload(b.me, f);
-            else Game.move(b.me, Collections.singletonList(f), t.x, t.y);
+            } else if (Game.d2(f.eo, f.ep, t.x, t.y) < 80 * 80)
+                Game.unload(b.me, f);
+            else
+                Game.move(b.me, Collections.singletonList(f), t.x, t.y);
         }
     }
 
     private void plan(y f, int load, int tick) {
-        Eyes e = b.eyes; y home = e.home; if (home == null) return;
-        y who = null; float wd = Float.MAX_VALUE;
+        Eyes e = b.eyes;
+        y home = e.home;
+        if (home == null) return;
+        y who = null;
+        float wd = Float.MAX_VALUE;
         if (load == 0) {
-            int near = 0; for (y w : e.builders) if (Game.reach(b.me, home.eo, home.ep, w.eo, w.ep, Game.LAND)) near++;
+            int near = 0;
+            for (y w : e.builders)
+                if (Game.reach(b.me, home.eo, home.ep, w.eo, w.ep, Game.LAND)) near++;
             for (y w : e.builders) {
                 if (!w.aq() || booked(w) || b.macro.busyWith(w) || b.macro.hasLandPool(w, tick) || !f.d(w, false)) continue;
                 if (near <= 1 && Game.reach(b.me, home.eo, home.ep, w.eo, w.ep, Game.LAND)) continue;
-                float d = Game.d2(w.eo, w.ep, f.eo, f.ep); if (d < wd) { wd = d; who = w; }
+                float d = Game.d2(w.eo, w.ep, f.eo, f.ep);
+                if (d < wd) {
+                    wd = d;
+                    who = w;
+                }
             }
             if (who == null) return;
         }
         float sx = who == null ? f.eo : who.eo, sy = who == null ? f.ep : who.ep;
-        Trip best = null; float bs = Float.MAX_VALUE;
+        Trip best = null;
+        float bs = Float.MAX_VALUE;
         for (int i = 0; i < b.macro.pools.size(); i++) {
             float[] p = b.macro.pools.get(i);
             if (!b.macro.open(i, tick) || target(i) || !Game.reach(b.me, f.eo, f.ep, p[0], p[1], Game.HOVER)) continue;
@@ -58,12 +115,21 @@ final class Ferry {
             if (s >= bs) continue;
             for (int k = 0; k < 16; k++) {
                 float x = p[0] + (float) (Math.random() * 200 - 100), y = p[1] + (float) (Math.random() * 200 - 100);
-                if (!b.me.a(x, y, x, y, Game.LAND) || !Game.reach(b.me, x, y, p[0], p[1], Game.LAND) || !b.me.a(f.eo, f.ep, x, y, Game.HOVER)) continue;
-                best = new Trip(); best.x = x; best.y = y; best.pool = i; bs = s; break;
+                if (!b.me.a(x, y, x, y, Game.LAND) || !Game.reach(b.me, x, y, p[0], p[1], Game.LAND)
+                        || !b.me.a(f.eo, f.ep, x, y, Game.HOVER))
+                    continue;
+                best = new Trip();
+                best.x = x;
+                best.y = y;
+                best.pool = i;
+                bs = s;
+                break;
             }
         }
         if (best == null) return;
-        best.since = tick; best.loaded = load > 0; best.passenger = who == null ? -1 : who.eh;
+        best.since = tick;
+        best.loaded = load > 0;
+        best.passenger = who == null ? -1 : who.eh;
         trips.put(f.eh, best);
     }
 }

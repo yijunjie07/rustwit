@@ -1,19 +1,66 @@
 #!/usr/bin/env python3
 """做帮手脚本，放到桌面：训练帮手-Mac.command 和 训练帮手-Windows.bat"""
+
 import os, sys, subprocess, tempfile, urllib.request, shutil, hashlib
-P = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.dont_write_bytecode = True; sys.path.insert(0, P + '/bench'); import crew
-C = crew.C; os.makedirs(C, exist_ok=True); J = '/opt/homebrew/opt/openjdk/bin/'
+
+P = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True
+sys.path.insert(0, P + '/bench')
+import crew
+
+C = crew.C
+os.makedirs(C, exist_ok=True)
+J = '/opt/homebrew/opt/openjdk/bin/'
 B = 'https://github.com/adoptium/temurin27-binaries/releases/download/jdk-27.0.1.1%2B4/OpenJDK27U-jre_'
-JRE = {'jre-mac.tar.gz': (B + 'aarch64_mac_hotspot_27.0.1.1_4.tar.gz', '809398a4dc95ab15bfdad77b6c40921ea49d6d0333af530334e854a52e0456f4'), 'jre-win.zip': (B + 'x64_windows_hotspot_27.0.1.1_4.zip', '422b8f88a4bcb3a174fe5b4ff755c0532b26d98d11f2f67cb6349359880ca7a7')}
+JRE = {
+    'jre-mac.tar.gz': (
+        B + 'aarch64_mac_hotspot_27.0.1.1_4.tar.gz',
+        '809398a4dc95ab15bfdad77b6c40921ea49d6d0333af530334e854a52e0456f4',
+    ),
+    'jre-win.zip': (B + 'x64_windows_hotspot_27.0.1.1_4.zip', '422b8f88a4bcb3a174fe5b4ff755c0532b26d98d11f2f67cb6349359880ca7a7'),
+}
 sha = lambda f: hashlib.sha256(open(f, 'rb').read()).hexdigest()
 for n, (u, h) in JRE.items():
-    if not os.path.exists(f'{C}/{n}') or sha(f'{C}/{n}') != h: subprocess.run(['curl', '-fsSL', '-o', f'{C}/{n}', u], check=True); assert sha(f'{C}/{n}') == h, n
-t = tempfile.mkdtemp(); subprocess.run([J + 'javac', '--release', '21', '-encoding', 'UTF-8', '-d', t, P + '/tools/Worker.java'], check=True); subprocess.run([J + 'jar', '--create', '--file', C + '/worker.jar', '--main-class', 'Worker', '--date', '2026-01-01T00:00:00Z', '-C', t, '.'], check=True); shutil.rmtree(t)
-name = subprocess.run(['scutil', '--get', 'LocalHostName'], capture_output=True, text=True).stdout.strip() + '.local'; ip = subprocess.run(['ipconfig', 'getifaddr', 'en0'], capture_output=True, text=True).stdout.strip()
-V = dict(TOKEN=crew.token(), ADDR=f'{name} {ip}', JAR=sha(C + '/worker.jar'), MAC=JRE['jre-mac.tar.gz'][1], WIN=JRE['jre-win.zip'][1], PORT=str(crew.PORT))
+    if not os.path.exists(f'{C}/{n}') or sha(f'{C}/{n}') != h:
+        subprocess.run(['curl', '-fsSL', '-o', f'{C}/{n}', u], check=True)
+        assert sha(f'{C}/{n}') == h, n
+t = tempfile.mkdtemp()
+subprocess.run([J + 'javac', '--release', '21', '-encoding', 'UTF-8', '-d', t, P + '/tools/Worker.java'], check=True)
+subprocess.run(
+    [
+        J + 'jar',
+        '--create',
+        '--file',
+        C + '/worker.jar',
+        '--main-class',
+        'Worker',
+        '--date',
+        '2026-01-01T00:00:00Z',
+        '-C',
+        t,
+        '.',
+    ],
+    check=True,
+)
+shutil.rmtree(t)
+name = subprocess.run(['scutil', '--get', 'LocalHostName'], capture_output=True, text=True).stdout.strip() + '.local'
+ip = subprocess.run(['ipconfig', 'getifaddr', 'en0'], capture_output=True, text=True).stdout.strip()
+V = dict(
+    TOKEN=crew.token(),
+    ADDR=f'{name} {ip}',
+    JAR=sha(C + '/worker.jar'),
+    MAC=JRE['jre-mac.tar.gz'][1],
+    WIN=JRE['jre-win.zip'][1],
+    PORT=str(crew.PORT),
+)
+
+
 def fill(s):
-    for k, v in V.items(): s = s.replace(f'@{k}@', v)
+    for k, v in V.items():
+        s = s.replace(f'@{k}@', v)
     return s
+
+
 mac = r'''#!/bin/zsh
 # 帮忙训练铁锈战争 AI：窗口开着就帮忙，关掉就停。只在“个人文件夹/rw-brain-worker”里放东西，不用了删掉它就行。
 # 里面有暗号，别发给别人。
@@ -65,4 +112,9 @@ echo Waiting for the Mac to start training...
 timeout /t 5 /nobreak >nul
 goto get
 '''
-D = os.path.expanduser('~/Desktop/'); f = D + '训练帮手-Mac.command'; open(f, 'w').write(fill(mac)); os.chmod(f, 0o700); open(D + '训练帮手-Windows.bat', 'wb').write(fill(win).replace('\n', '\r\n').encode('ascii')); print('放好了：', *[x for x in os.listdir(D) if x.startswith('训练帮手')])
+D = os.path.expanduser('~/Desktop/')
+f = D + '训练帮手-Mac.command'
+open(f, 'w').write(fill(mac))
+os.chmod(f, 0o700)
+open(D + '训练帮手-Windows.bat', 'wb').write(fill(win).replace('\n', '\r\n').encode('ascii'))
+print('放好了：', *[x for x in os.listdir(D) if x.startswith('训练帮手')])

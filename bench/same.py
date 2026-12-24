@@ -3,6 +3,7 @@
 用法：bench/same.py            检查
       bench/same.py --save     故意改了行为以后，重新存标准答案
 比的是整局的单位位置、每次选择、每个单位的战绩和复盘文字，不只是输赢。约 1 分钟，不训练。"""
+
 import argparse
 import hashlib
 import json
@@ -20,7 +21,9 @@ import arena
 
 ANSWERS = os.path.join(arena.P, 'bench', '标准答案.json')
 BRAINS = os.path.join(arena.P, '大脑')
-SCHOOL, MIND, HANDS, GUESS = (os.path.join(BRAINS, f) for f in ('买兵-第七期.buy', '新大脑-模仿.mind', '微操.net', '猜对手.guess'))
+SCHOOL, MIND, HANDS, GUESS = (
+    os.path.join(BRAINS, f) for f in ('买兵-第七期.buy', '新大脑-模仿.mind', '微操.net', '猜对手.guess')
+)
 MAPS = 'Beach,Big Is,Dire,Fire,Hills,Ice,Lake,Small,Two'.split(',')
 TRICKS = 'raid=0.3,raidSize=4,feint=1,proxy=2,swap=0.8,bait=0.3'
 
@@ -76,7 +79,9 @@ def main():
     ap.add_argument('--save', action='store_true')
     ap.add_argument('--jobs', type=int, default=8)
     a = ap.parse_args()
-    names = [m for m in sorted(os.listdir(arena.MAPS)) if m.startswith('[p2]') and m.endswith('.tmx') and any(q in m for q in MAPS)]
+    names = [
+        m for m in sorted(os.listdir(arena.MAPS)) if m.startswith('[p2]') and m.endswith('.tmx') and any(q in m for q in MAPS)
+    ]
     t = time.time()
     with ThreadPoolExecutor(a.jobs) as ex:
         now = dict(ex.map(play, [(c, m, 4100 + i) for c in CASES for i, m in enumerate(names)]))
