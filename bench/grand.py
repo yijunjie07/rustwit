@@ -186,7 +186,7 @@ def collect(brain, guess, out, n):
         )
     t = time.time()
     done = 0
-    with ThreadPoolExecutor(int(os.environ.get('JOBS', 5))) as ex:
+    with ThreadPoolExecutor(int(os.environ.get('JOBS', 4))) as ex:
         for k in range(0, n, 40):
             r = list(ex.map(play, J[k : k + 40]))
             pickle.dump(
@@ -604,7 +604,7 @@ if __name__ == '__main__':
     p.add_argument('--curious', type=float, default=0.01)
     p.add_argument('--unit', type=float, default=0.15)
     p.add_argument('--lam', type=float, default=0.7)
-    p.add_argument('--jobs', type=int, default=6)
+    p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--gate', type=float, default=0.6)
     p.add_argument('--hours', type=float, default=999)
     a = p.parse_args()

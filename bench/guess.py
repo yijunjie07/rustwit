@@ -120,7 +120,7 @@ if __name__ == '__main__':
         shutil.rmtree(a.work)
         return p, g['error']
 
-    arena.crew.start(int(os.environ.get('JOBS', 6)))
+    arena.crew.start(int(os.environ.get('JOBS', 4)))
     with ThreadPoolExecutor(64) as ex:
         P = list(ex.map(go, range(N)))
     X = np.vstack([a for p, _ in P for a, _ in p])

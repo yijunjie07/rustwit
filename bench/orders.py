@@ -127,7 +127,7 @@ def main():
     ap.add_argument('out')
     ap.add_argument('--spots', type=int, default=16)
     ap.add_argument('--reps', type=int, default=8)
-    ap.add_argument('--jobs', type=int, default=6)
+    ap.add_argument('--jobs', type=int, default=4)
     a = ap.parse_args()
     os.nice(5)
     os.makedirs(a.out, exist_ok=True)

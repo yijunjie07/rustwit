@@ -113,7 +113,7 @@ def main():
     ap.add_argument('--seeds', type=int, default=2)
     ap.add_argument('--first', type=int, default=1)
     ap.add_argument('--min', type=int, default=30)
-    ap.add_argument('--jobs', type=int, default=6)
+    ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--keep')
     ap.add_argument('--versus', help='对手也用新大脑，这里写它的基因；空字符串=默认打法')
     ap.add_argument('--plan', default='', help='基因，如 raid=0.2,firstWave=1500')

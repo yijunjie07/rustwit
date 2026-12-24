@@ -8,7 +8,7 @@ C = P + '/crew'
 PORT = 8765
 SLOTS, SEEN, JOBS, BLOB, COUNT = queue.Queue(), {}, {}, {}, {}
 LOCK = threading.Lock()
-SHARE = 0.6  # 每个帮手最多用它报上来的空位的六成，别把人家的电脑跑满
+SHARE = 0.4  # 每个帮手最多用它报上来的空位的四成：一局约占 1.5 个核心，这样大约用六成 CPU
 HAVE, REST, MOST = {}, {}, {}  # 每个帮手：在等或在打的空位、正在歇着的空位数、一共见过多少空位
 ON = False
 CACHE = {}
@@ -75,7 +75,7 @@ def free(s):
 
 
 def ask(who):
-    """帮手来要局：没到六成就给它一个空位，到了就先歇着"""
+    """帮手来要局：没到四成就给它一个空位，到了就先歇着"""
     with LOCK:
         have = HAVE.setdefault(who, set())
         MOST[who] = max(MOST.get(who, 0), len(have) + REST.get(who, 0) + 1)

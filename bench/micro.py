@@ -172,7 +172,7 @@ def main():
     a.add_argument('rounds', type=int)
     a.add_argument('--want', type=int, default=40000)
     a.add_argument('--start')
-    a.add_argument('--jobs', type=int, default=6)
+    a.add_argument('--jobs', type=int, default=4)
     a.add_argument('--lr', type=float, default=1.5e-3)
     a.add_argument('--ent', type=float, default=0.01)
     a.add_argument('--exam', type=int, default=120)

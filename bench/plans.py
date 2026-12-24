@@ -209,7 +209,7 @@ if __name__ == '__main__':
     K, S0 = int(sys.argv[6]), int(sys.argv[7])
     P = sys.argv[8:] or list(PLAN)
     t = time.time()
-    with ThreadPoolExecutor(int(os.environ.get('JOBS', 5))) as ex:
+    with ThreadPoolExecutor(int(os.environ.get('JOBS', 4))) as ex:
         R = list(ex.map(go, [(p, m, S0 + k, (i + k) % 2) for k in range(K) for i, m in enumerate(arena.names()) for p in P]))
     json.dump(R, open(out, 'w'), ensure_ascii=False)
     for p in P:

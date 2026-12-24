@@ -43,7 +43,7 @@ def go(j):
     return g.get('result'), bool(g['error']), [float(x) for x in re.findall(r'^MIND ([\d.]+) ms', o, re.M)], m
 
 
-with ThreadPoolExecutor(int(os.environ.get('JOBS', 6))) as ex:
+with ThreadPoolExecutor(int(os.environ.get('JOBS', 4))) as ex:
     R = list(ex.map(go, [(m, s, side) for s in range(S, S + K) for m in arena.names() for side in (0, 1)]))
 c = collections.Counter(r[0] for r in R)
 w, l = c['win'], c['loss']

@@ -76,7 +76,7 @@ def play(job):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--save', action='store_true')
-    ap.add_argument('--jobs', type=int, default=6)
+    ap.add_argument('--jobs', type=int, default=4)
     a = ap.parse_args()
     names = arena.names()
     t = time.time()
