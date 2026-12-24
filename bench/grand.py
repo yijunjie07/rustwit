@@ -4,7 +4,7 @@ bench/grand.py collect 大脑.buy 对手.guess 输出目录 局数        打对
 bench/grand.py copy 数据目录 老师.pkl 输出.mind [--d 64 --layers 2] [--epochs 12]   先学到和老师一样会买
 bench/grand.py learn 目录 起点.mind 第七期.buy 对手.guess 小脑.net [--rounds 40 --games 2000 --hours 11]   自己打，自己练（只看输赢）；断了用同一条命令接着练"""
 
-import argparse, os, pickle, random, struct, sys, tempfile, time, zlib, glob, shutil
+import argparse, os, pickle, random, struct, sys, tempfile, threading, time, zlib, glob, shutil
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
@@ -439,6 +439,8 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, ga
         def lean(kj):
             k, j = kj
             f = f'{box}/{k}.pkl'
+            if stop.is_set():
+                raise InterruptedError
             if os.path.exists(f):
                 return pickle.load(open(f, 'rb'))
             g, X, C, W = play(j)
@@ -458,7 +460,8 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, ga
 
     side = ThreadPoolExecutor(1)
     coming = None
-    begin = time.time()
+    begin = float(os.environ.setdefault('RW_BEGIN', str(time.time())))  # 重启自己以后，时间接着算
+    stop = threading.Event()
 
     def begun(r):
         """上次断在这一轮的话，接着用当时的那一版打"""
@@ -580,6 +583,12 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, ga
         if final:
             test(raw(r), f'第 {r} 轮 原样', start, rival, guess, more, say)
             break
+        # 每轮练完重启自己：内存一轮比一轮多，练到第 5 轮占了 19GB。先等正在打的局打完存好，不丢局
+        stop.set()
+        if coming:
+            coming.exception()
+        L.close()
+        os.execv(sys.executable, [sys.executable, *sys.argv])
 
 
 if __name__ == '__main__':
