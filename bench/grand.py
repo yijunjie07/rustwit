@@ -2,7 +2,7 @@
 """新大脑（小型 Transformer）：直接看战场上每一群单位。
 bench/grand.py collect 大脑.buy 对手.guess 输出目录 局数        打对局，存下战场、选择和老师的把握
 bench/grand.py copy 数据目录 老师.pkl 输出.mind [--d 64 --layers 2] [--epochs 12]   先学到和老师一样会买
-bench/grand.py learn 目录 起点.mind 第七期.buy 对手.guess 小脑.net [--rounds 4 --games 2000 --lam .7]   自己打，自己练（只看输赢）；断了用同一条命令接着练"""
+bench/grand.py learn 目录 起点.mind 第七期.buy 对手.guess 小脑.net [--rounds 40 --games 2000 --hours 11]   自己打，自己练（只看输赢）；断了用同一条命令接着练"""
 
 import argparse, os, pickle, random, struct, sys, tempfile, time, zlib, glob, shutil
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +14,7 @@ sys.dont_write_bytecode = True
 import arena, nets, records, referee
 
 T, MOST, S, A = 30, 96, 44, 41
+HEAT = 0.3  # 练习、学习、考试和 App 都用同一个随机度：分数先除以它，再变成概率
 
 
 def build(d=64, layers=2, heads=4):
@@ -336,27 +337,29 @@ def many(jobs):
 
 
 def test(f, tag, start, rival, guess, more, say):
-    """每次都是同一套考题，双方随机度都是 0.3：对第七期、对起点、对原版 1.8 倍；再量花法会不会跟着对手变（偏科对手只在这里当尺子，不拿来练）"""
+    """每次都是同一套考题，双方随机度都是 0.3：对第七期 414 局（误差约 ±5%）、对起点、对原版 3.7 倍；再量花法会不会跟着对手变（偏科对手只在这里当尺子，不拿来练）"""
     import collections
 
     quick = os.environ.get('RW_SMOKE')
     N = arena.names()[:2] if quick else arena.names()
-    S = [91000, 91001] if quick else list(range(91000, 91004))
+    S = [91000, 91001] if quick else list(range(91000, 91023))
     me = f + '~0.3'
     two = lambda side, a, b: [a, b] if side == 0 else [b, a]
     W = {k: k + ':0:9999' for k in ('air', 'sea', 'wall', 'hover', 'swarm')}
     W['运气'] = 'air:0:9999:2.9'
     J = [('第七期', m, s, side, two(side, me, rival + '~0.3'), 0) for s in S for m in N for side in (0, 1)] + [
-        ('起点', m, s, side, two(side, me, start + '~0.3'), 0) for s in S for m in N for side in (0, 1)
+        ('起点', m, s, side, two(side, me, start + '~0.3'), 0) for s in S[:4] for m in N for side in (0, 1)
     ]
-    J += [('原版1.8倍', m, s, side, two(side, me, ''), 2) for s in S[:2] for m in N for side in (0, 1)] + [
+    J += [('原版3.7倍', m, s, side, two(side, me, ''), 3) for s in S[:4] for m in N for side in (0, 1)] + [
         (w, m, S[0], i % 2, two(i % 2, me, rival + '@' + W[w] + '~0.3'), 0) for i, m in enumerate(N) for w in W
     ]
     r = many([(m, s, side, who, lv, guess, more) for _, m, s, side, who, lv in J])
     V, P, top, K = collections.defaultdict(list), collections.defaultdict(dict), [], collections.defaultdict(collections.Counter)
+    long = collections.defaultdict(list)
     for (w, m, s, side, _, _), (g, *_) in zip(J, r):
         V[w].append({'win': 1, 'loss': 0}.get(g.get('result'), 0.5))
         K[w][g.get('result')] += 1
+        long[w].append(g.get('minutes', 0))
         q = {}
         for _, ty, cost, born, *_ in g['deeds'][side]:
             q[ty] = q.get(ty, 0) + cost
@@ -371,15 +374,16 @@ def test(f, tag, start, rival, guess, more, say):
     d = [far(P[a], P[b]) for i, a in enumerate(T) for b in T[:i]]
     wl = lambda w: f"{K[w]['win']}胜{K[w]['loss']}负{len(V[w]) - K[w]['win'] - K[w]['loss']}平"
     say(
-        f"  考试（{tag}）：对第七期 {wl('第七期')}，对起点 {wl('起点')}，对原版1.8倍 {wl('原版1.8倍')}；花法差别 {np.mean(d):.0f}%（运气 {far(P['air'], P['运气']):.0f}%）；主力 "
+        f"  考试（{tag}）：对第七期 {wl('第七期')}（得分 {100 * np.mean(V['第七期']):.0f}% ±{196 * np.std(V['第七期']) / len(V['第七期']) ** 0.5:.0f}），对起点 {wl('起点')}，对原版3.7倍 {wl('原版3.7倍')}（平均撑 {np.mean(long['原版3.7倍']):.1f} 分钟）；花法差别 {np.mean(d):.0f}%（运气 {far(P['air'], P['运气']):.0f}%）；主力 "
         + ' '.join(f'{k}×{n}' for k, n in collections.Counter(top).most_common(3))
         + f"/{len(top)}；出错 {sum(bool(g['error']) for g, *_ in r)}"
     )
 
 
-def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, decay=0.9995):
+def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, gate, hours, decay=0.9995):
     """自己打，自己练（干净信号）：只看输赢；对手只有她自己的旧版和原版 AI，不加任何人写的偏好或招数。
-    每轮先量“两半对局算出的方向像不像”，再小步改；另存一份慢慢跟上的平均版本拿去考试。断了用同一条命令接着练"""
+    每轮先量“两半对局算出的方向像不像”，再小步改；第 1 轮不到 gate 就停下，不白练；过了 hours 小时就不再开新的一轮。
+    另存一份慢慢跟上的平均版本拿去考试。断了用同一条命令接着练"""
     import torch
 
     os.nice(8)
@@ -406,6 +410,7 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, de
         """第 r 轮的 n 局，由第 by 版来打：四成和自己，四成和旧版，两成和原版"""
         R = random.Random(2000 + r)
         cur = raw(by)
+        now = f'{cur}~{HEAT}'
         frozen = [raw(k) for k in range(max(0, by - 12), by)] + [start, rival]
         J = []
         N = arena.names()
@@ -413,13 +418,13 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, de
         for k in range(n):
             kind = R.choices('自旧原', [0.4, 0.4, 0.2])[0]
             side = k % 2
-            foe = {'自': cur, '旧': R.choice(frozen) + '~0.3', '原': ''}[kind]
+            foe = {'自': now, '旧': R.choice(frozen) + '~0.3', '原': ''}[kind]
             J.append(
                 (
                     N[k % len(N)],
                     100000 + 1000 * r + k // len(N),
                     side,
-                    [cur, foe] if side == 0 else [foe, cur],
+                    [now, foe] if side == 0 else [foe, now],
                     R.choice([1, 2, 2]) if kind == '原' else 0,
                     guess,
                     more,
@@ -441,13 +446,16 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, de
 
     side = ThreadPoolExecutor(1)
     coming = None
+    begin = time.time()
     for r in range(at + 1, rounds + 1):
         t0 = time.time()
         cur, D, took_ = coming.result() if coming else fresh(r, r - 1)
         t1 = time.time()
-        coming = side.submit(fresh, r + 1, r - 1) if r < rounds else None  # 学的时候电脑不闲着：先用现在这版打下一轮
+        final = r == rounds or time.time() - begin > hours * 3600
+        ahead = lambda: None if final else side.submit(fresh, r + 1, r - 1)  # 学的时候电脑不闲着：先用现在这版打下一轮
+        coming = ahead() if r > 1 else None  # 第 1 轮先验收，过了才打下一轮
         for g, _, C, W in D:
-            g['who'] = [os.path.basename(w) for w in g['who']]
+            g['who'] = [os.path.basename(cur if w.partition('~')[0] == cur else w) for w in g['who']]
         data = [(g, X, [[(*c, w) for c, w in zip(C[t], W[t])] for t in (0, 1)], '') for g, X, C, W in D if not g['error']]
         past = (past + [(g, X, [[], []], '') for g, X, _, _ in data])[-2500:]
         pickle.dump(past, open(out + '/裁判.tmp', 'wb'))
@@ -466,26 +474,46 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, de
 
         def odds(i):
             g, k, x, c, m = tensors([C[q] for q in i], [W[q] for q in i], dev)
-            return torch.log_softmax(mind(g, k, x, c, m)[0], 1)
+            return torch.log_softmax(mind(g, k, x, c, m)[0] / HEAT, 1)
 
         with torch.no_grad():
             for i in batches(C, W, ids, 1024):
                 P0[torch.from_numpy(i).to(dev)] = odds(i).gather(1, took[torch.from_numpy(i).to(dev), None])[:, 0]
+
+        gap = np.abs(P0.exp().cpu().numpy() - np.array([c[2] for c in C]))
+        if np.median(gap) > 0.005 or np.quantile(gap, 0.99) > 0.08:  # 记录会把数字取整，少数选择差两三个百分点是正常的
+            say(
+                f'!! 停下：学习时算的概率和游戏里的对不上（中间 {np.median(gap):.4f}，最差的百分之一 {np.quantile(gap, 0.99):.4f}）'
+            )
+            sys.exit(3)
 
         def direction(part):
             mind.zero_grad()
             for i in batches(C, W, part, 1024):
                 j = torch.from_numpy(i).to(dev)
                 (-(odds(i).gather(1, took[j, None])[:, 0] * A[j]).sum()).backward()
-            return torch.cat([p.grad.flatten() for p in mind.parameters() if p.grad is not None])
+            return torch.cat([p.grad.flatten() for p in mind.parameters() if p.grad is not None]).cpu().numpy()
 
+        # 按局分成 16 份，随机对半分 200 次取平均，比只分一次稳
         u = np.unique(G)
-        h = np.isin(G, rr.choice(u, len(u) // 2, replace=False))
-        a = direction(ids[h])
-        b = direction(ids[~h])
-        same = (a @ b / (a.norm() * b.norm())).item()
-        del a, b
+        fold = (rr.permutation(len(u)) % 16)[np.searchsorted(u, G)]
+        way = np.array([direction(ids[fold == k]) for k in range(16)])
+        cut = []
+        for _ in range(200):
+            o = rr.permutation(16)
+            a, b = way[o[:8]].sum(0), way[o[8:]].sum(0)
+            cut.append(a @ b / (np.linalg.norm(a) * np.linalg.norm(b)))
+        same = float(np.mean(cut))
         mind.zero_grad()
+        if r == 1:
+            say(
+                f'  验收：{len(data)} 局，{len(C)} 次选择，两半方向相似 {same:.2f}（要到 {gate}）；概率核对最差的百分之一差 {np.quantile(gap, 0.99):.4f}'
+            )
+            if same < gate:
+                pickle.dump(D, open(out + '/第1轮.pkl', 'wb'))
+                say('!! 没过验收，停下，不接着练。第 1 轮的对局存在 第1轮.pkl')
+                sys.exit(2)
+            coming = ahead()
         if raw(r - 1) != cur:
             mind = load(raw(r - 1), dev)  # 接着最新的学；上面的把握用的是当时打的那一版
         op = torch.optim.Adam(mind.parameters(), lr=lr, eps=1e-5)
@@ -505,13 +533,15 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, de
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(mind.parameters(), 0.5)
                 op.step()
-                kl.append(((q - 1) - d).mean())
-                en.append(e)
+                kl.append(((q - 1) - d).mean().detach())
+                en.append(e.detach())
+                if len(kl) % 20 == 0 and torch.stack(kl[-20:]).mean().item() > 0.03:
+                    break  # 一遍还没过完就改得太多，马上收手
                 with torch.no_grad():
                     for x, y in zip(ema.parameters(), mind.parameters()):
                         x.mul_(decay).add_(y, alpha=1 - decay)
             passes += 1
-            far = torch.stack(kl).mean().item()
+            far = torch.stack(kl[-20:]).mean().item()
             if far > 0.02:
                 break
         won = lambda f: (lambda L: f"{sum((g.get('result') == 'win') for g in L)}/{len(L)}")(
@@ -523,10 +553,11 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, de
         store(mind.cpu(), raw(r))
         store(ema.cpu(), avg(r))
         ema.to(dev)
-        if r % 2 == 0 or r == rounds:
+        if r % 2 == 0 or final:
             test(avg(r), f'第 {r} 轮 平均版', start, rival, guess, more, say)
-        if r == rounds:
+        if final:
             test(raw(r), f'第 {r} 轮 原样', start, rival, guess, more, say)
+            break
 
 
 if __name__ == '__main__':
@@ -543,6 +574,8 @@ if __name__ == '__main__':
     p.add_argument('--unit', type=float, default=0.15)
     p.add_argument('--lam', type=float, default=0.7)
     p.add_argument('--jobs', type=int, default=7)
+    p.add_argument('--gate', type=float, default=0.6)
+    p.add_argument('--hours', type=float, default=999)
     a = p.parse_args()
     q = a.rest
     if a.what == 'collect':
@@ -550,4 +583,6 @@ if __name__ == '__main__':
     elif a.what == 'copy':
         copy(q[0], q[1], q[2], a.d, a.layers, a.epochs)
     elif a.what == 'learn':
-        learn(*q[:5], a.rounds, a.games, a.lr, a.curious, a.lam, a.jobs)  # 目录 起点.mind 第七期.buy 对手.guess 小脑.net
+        learn(
+            *q[:5], a.rounds, a.games, a.lr, a.curious, a.lam, a.jobs, a.gate, a.hours
+        )  # 目录 起点.mind 第七期.buy 对手.guess 小脑.net
