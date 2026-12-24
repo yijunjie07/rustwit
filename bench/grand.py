@@ -500,8 +500,6 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, ga
         cur, D, took_ = coming.result() if coming else fresh(r, begun(r))
         t1 = time.time()
         final = r == rounds or time.time() - begin > hours * 3600
-        ahead = lambda: None if final else side.submit(fresh, r + 1, r - 1)  # 学的时候电脑不闲着：先用现在这版打下一轮
-        coming = ahead() if r > 1 else None  # 第 1 轮先验收，过了才打下一轮
         for g, _, C, W in D:
             g['who'] = [os.path.basename(cur if w.partition('~')[0] == cur else w) for w in g['who']]
         data = [(g, X, [[(*c, w) for c, w in zip(C[t], W[t])] for t in (0, 1)], '') for g, X, C, W in D if not g['error']]
@@ -567,7 +565,6 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, ga
                 pickle.dump(D, open(out + '/第1轮.pkl', 'wb'))
                 say('!! 没过验收，停下，不接着练。第 1 轮的对局存在 第1轮.pkl')
                 sys.exit(2)
-            coming = ahead()
         if raw(r - 1) != cur:
             mind = load(raw(r - 1), dev)  # 接着最新的学；上面的把握用的是当时打的那一版
         P1 = (
@@ -612,6 +609,8 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, ga
         store(ema.cpu(), avg(r))
         for d in glob.glob(f'{out}/局{r:03d}-*'):
             shutil.rmtree(d)
+        # 下一轮让刚学完的这一版来打，考试时同时开打。不能让旧版打、新版学：新版会被往旧版拉，第 6、7 轮就这样白学了
+        coming = None if final else side.submit(fresh, r + 1, r)
         ema.to(dev)
         if r % 2 == 0 or final:
             test(avg(r), f'第 {r} 轮 平均版', start, rival, guess, more, say)
