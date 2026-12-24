@@ -14,7 +14,9 @@ sys.dont_write_bytecode = True
 import arena, nets, records, referee
 
 T, MOST, S, A = 30, 96, 44, 41
-HEAT = 0.3  # 练习、学习、考试和 App 都用同一个随机度：分数先除以它，再变成概率
+HEAT = (
+    1.0  # 练习和学习的随机度：分数先除以它，再变成概率。练习要多试；0.3 时几乎不试新东西，2000 局信号只有 0.10。考试和 App 用 0.3
+)
 
 
 def build(d=64, layers=2, heads=4):
@@ -418,7 +420,7 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, ga
         for k in range(n):
             kind = R.choices('自旧原', [0.4, 0.4, 0.2])[0]
             side = k % 2
-            foe = {'自': now, '旧': R.choice(frozen) + '~0.3', '原': ''}[kind]
+            foe = {'自': now, '旧': R.choice(frozen) + f'~{HEAT}', '原': ''}[kind]
             J.append(
                 (
                     N[k % len(N)],
