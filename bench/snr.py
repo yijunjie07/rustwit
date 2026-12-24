@@ -18,7 +18,7 @@ def main():
     import referee, school, arena, torch
 
     referee.say = print
-    arena.crew.start(7)
+    arena.crew.start(6)
     more = [f'-Drwbrain.micro.{t}={hands}' for t in (0, 1)]
     R = random.Random(77)
     N = arena.names()

@@ -9,7 +9,7 @@ import grand, arena
 
 if __name__ == '__main__':
     s, r, g, h = map(os.path.abspath, sys.argv[1:5])
-    arena.crew.start(int(os.environ.get('JOBS', 7)))
+    arena.crew.start(int(os.environ.get('JOBS', 6)))
     more = [f'-Drwbrain.micro.{t}={h}' for t in (0, 1)]
     for f in sys.argv[5:]:
         grand.test(os.path.abspath(f), os.path.basename(f), s, r, g, more, lambda x: print(x, flush=True))

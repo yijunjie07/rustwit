@@ -8,6 +8,8 @@ C = P + '/crew'
 PORT = 8765
 SLOTS, SEEN, JOBS, BLOB, COUNT = queue.Queue(), {}, {}, {}, {}
 LOCK = threading.Lock()
+SHARE = 0.6  # 每个帮手最多用它报上来的空位的六成，别把人家的电脑跑满
+HAVE, REST, MOST = {}, {}, {}  # 每个帮手：在等或在打的空位、正在歇着的空位数、一共见过多少空位
 ON = False
 CACHE = {}
 
@@ -65,6 +67,24 @@ class Slot:
             JOBS[job['id']] = s
             s.ready.set()
             return True
+
+
+def free(s):
+    """帮手的这个空位用完了（要先拿到 LOCK）"""
+    HAVE.get(s.who, set()).discard(s)
+
+
+def ask(who):
+    """帮手来要局：没到六成就给它一个空位，到了就先歇着"""
+    with LOCK:
+        have = HAVE.setdefault(who, set())
+        MOST[who] = max(MOST.get(who, 0), len(have) + REST.get(who, 0) + 1)
+        if len(have) >= max(1, int(MOST[who] * SHARE)):
+            REST[who] = REST.get(who, 0) + 1
+            return None
+        q = Slot(who)
+        have.add(q)
+        return q
 
 
 def order(cmd, d, build):
@@ -137,6 +157,7 @@ def run(cmd, d, build):
                     break
         with LOCK:
             JOBS.pop(job['id'], None)
+            free(s)
         if s.data and unpack(s.data, d):
             if mine:
                 SLOTS.put(mine)
@@ -226,11 +247,18 @@ class Web(http.server.BaseHTTPRequestHandler):
             if TRUST.get(who, (0, 0))[1] > time.time():
                 time.sleep(10)
                 return s.send(204, b'', sig)
-            q = Slot(who)
+            q = ask(who)
+            if q is None:
+                time.sleep(10)
+                with LOCK:
+                    REST[who] -= 1
+                return s.send(204, b'', sig)
             SLOTS.put(q)
             q.ready.wait(15)
             with LOCK:
                 q.gone = q.job is None
+                if q.gone:
+                    free(q)
             if q.gone:
                 return s.send(204, b'', sig)
             if not s.send(200, json.dumps(q.job).encode(), sig):

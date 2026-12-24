@@ -34,7 +34,7 @@ def go(j):
 
 
 J = [(k, m, s, side) for s in range(S, S + K) for m in N for side in (0, 1) for k in KIND]
-with ThreadPoolExecutor(int(os.environ.get('JOBS', 8))) as ex:
+with ThreadPoolExecutor(int(os.environ.get('JOBS', 6))) as ex:
     R = list(ex.map(go, J))
 print('局数', len(R), '出错', sum(bool(r[3]) for r in R))
 for k in KIND:

@@ -140,7 +140,7 @@ def main():
     ap.add_argument('--openings', type=int, default=8)
     ap.add_argument('--reps', type=int, default=4)
     ap.add_argument('--maps', type=int, default=9)
-    ap.add_argument('--jobs', type=int, default=9)
+    ap.add_argument('--jobs', type=int, default=6)
     a = ap.parse_args()
     os.nice(5)
     os.makedirs(a.out, exist_ok=True)

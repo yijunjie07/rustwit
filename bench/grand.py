@@ -595,7 +595,7 @@ if __name__ == '__main__':
     p.add_argument('--curious', type=float, default=0.01)
     p.add_argument('--unit', type=float, default=0.15)
     p.add_argument('--lam', type=float, default=0.7)
-    p.add_argument('--jobs', type=int, default=7)
+    p.add_argument('--jobs', type=int, default=6)
     p.add_argument('--gate', type=float, default=0.6)
     p.add_argument('--hours', type=float, default=999)
     a = p.parse_args()
