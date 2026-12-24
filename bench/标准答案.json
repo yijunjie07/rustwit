@@ -1,0 +1,653 @@
+{
+ "App 自学版 对 原版1.8倍 | [p2]Beach landing (2p) [by hxyy].tmx | 4100": {
+  "结果": "draw",
+  "出错": false,
+  "指纹": {
+   "过程": "0e027a5ae70e68aa",
+   "team0-复盘.txt": "b1fd4dc8845480ae",
+   "team0.jsonl": "54165d7a7ba185b9",
+   "deeds.csv": "e8837cd8084474ed",
+   "team0.buys": "d8b6505a650e1500",
+   "team0.done.csv": "b14310e3ef8b0302",
+   "team0.fields": "1b327543856de1f3",
+   "team0.rows.csv": "d949264633f13668",
+   "team0.sight.csv": "4350d710c32a6d65",
+   "team1.rows.csv": "a95513e8020255a6",
+   "team1.sight.csv": "fae65f1a379f3c76"
+  }
+ },
+ "App 自学版 对 原版1.8倍 | [p2]Big Island (2p).tmx | 4101": {
+  "结果": "draw",
+  "出错": false,
+  "指纹": {
+   "过程": "f9c979742695a762",
+   "team0-复盘.txt": "80b8ee0adbeab06e",
+   "team0.jsonl": "ef76348ecf9f46f6",
+   "deeds.csv": "01cdaab2ae06e8ac",
+   "team0.buys": "ef3be4b5ff61985b",
+   "team0.done.csv": "ee126a906806ab61",
+   "team0.fields": "fd0909eff17570dd",
+   "team0.rows.csv": "d094cbab1494565a",
+   "team0.sight.csv": "43aaabe4978b599b",
+   "team1.rows.csv": "3b225a10e1c0d4b0",
+   "team1.sight.csv": "1d611622b627bc06"
+  }
+ },
+ "App 自学版 对 原版1.8倍 | [p2]Dire_Straight (2p) [by uber].tmx | 4102": {
+  "结果": "win",
+  "出错": false,
+  "指纹": {
+   "过程": "a342a57c0c4b54cd",
+   "team0-复盘.txt": "d3cc822759489bd7",
+   "team0.jsonl": "737fe32df7dae6b3",
+   "deeds.csv": "7e104eb82c257188",
+   "team0.buys": "562de66e5c2ba82a",
+   "team0.done.csv": "fee1aee01353a020",
+   "team0.fields": "d09877185846689f",
+   "team0.rows.csv": "07d0e9620744604f",
+   "team0.sight.csv": "eb91aa49fb87aaef",
+   "team1.rows.csv": "cbc7e9ff9d994cca",
+   "team1.sight.csv": "eb365cec0ea13abd"
+  }
+ },
+ "App 自学版 对 原版1.8倍 | [p2]Fire Bridge (2p) [by uber].tmx | 4103": {
+  "结果": "draw",
+  "出错": false,
+  "指纹": {
+   "过程": "02f2afa5cc3da625",
+   "team0-复盘.txt": "a853a8240f518538",
+   "team0.jsonl": "ceea51f2ca891be6",
+   "deeds.csv": "93062a0d6f93f47d",
+   "team0.buys": "440562f17661381a",
+   "team0.done.csv": "e707bda91b972b8f",
+   "team0.fields": "5ae8ff3bb5fecd18",
+   "team0.rows.csv": "e5db7b317a8d784b",
+   "team0.sight.csv": "acf1b614f6e7d453",
+   "team1.rows.csv": "8401474020c9c9ec",
+   "team1.sight.csv": "993a739536e1e188"
+  }
+ },
+ "App 自学版 对 原版1.8倍 | [p2]Hills_(2p)_[By Tstis & KPSS].tmx | 4104": {
+  "结果": "draw",
+  "出错": false,
+  "指纹": {
+   "过程": "eb56c5992b834c23",
+   "team0-复盘.txt": "6404ad9438b7d035",
+   "team0.jsonl": "6acc521158801093",
+   "deeds.csv": "b573c18e6a6f45eb",
+   "team0.buys": "38de03d1b04e24f0",
+   "team0.done.csv": "4b8073ae044e6bfb",
+   "team0.fields": "43d111719b8f51bd",
+   "team0.rows.csv": "12e5ed679f6f08ca",
+   "team0.sight.csv": "5e6818b1e2935661",
+   "team1.rows.csv": "6bd3361eab78f7ad",
+   "team1.sight.csv": "d5ed4e7f3e02028e"
+  }
+ },
+ "App 自学版 对 原版1.8倍 | [p2]Ice Island (2p).tmx | 4105": {
+  "结果": "win",
+  "出错": false,
+  "指纹": {
+   "过程": "9bb4de20e708502f",
+   "team0-复盘.txt": "2f791b83a0cc071a",
+   "team0.jsonl": "e1ab14f3ceb9f97c",
+   "deeds.csv": "b22a2ae0a423933f",
+   "team0.buys": "ae856c4acf50ee78",
+   "team0.done.csv": "78e29ce6ff97e092",
+   "team0.fields": "f29674518dd8d109",
+   "team0.rows.csv": "354343728693ba44",
+   "team0.sight.csv": "f2517daa3a5bc69e",
+   "team1.rows.csv": "927c5cc7a41b90f5",
+   "team1.sight.csv": "50ab64be05daca1b"
+  }
+ },
+ "App 自学版 对 原版1.8倍 | [p2]Lake (2p).tmx | 4106": {
+  "结果": "draw",
+  "出错": false,
+  "指纹": {
+   "过程": "9a8a5ae51f74bb23",
+   "team0-复盘.txt": "5cd1f99c900b1e90",
+   "team0.jsonl": "37a32568d1b2cd49",
+   "deeds.csv": "85df7bfe10a7fa8e",
+   "team0.buys": "bbb9a2cdbfa1cabf",
+   "team0.done.csv": "4abeecdc733d4134",
+   "team0.fields": "a94984f4c85909a2",
+   "team0.rows.csv": "68dc87c11e5dcf0e",
+   "team0.sight.csv": "849d29ccc7a69a36",
+   "team1.rows.csv": "bd170a39bcf33b03",
+   "team1.sight.csv": "4ccdf07f045e2b09"
+  }
+ },
+ "App 自学版 对 原版1.8倍 | [p2]Small_Island (2p).tmx | 4107": {
+  "结果": "draw",
+  "出错": false,
+  "指纹": {
+   "过程": "da0f8c681aee8706",
+   "team0-复盘.txt": "af1e43827486b51e",
+   "team0.jsonl": "916ea74d02ad8c2f",
+   "deeds.csv": "3a7e763898ac8edd",
+   "team0.buys": "c53eea2d0590fec8",
+   "team0.done.csv": "9de80df814372505",
+   "team0.fields": "a87fad131470794f",
+   "team0.rows.csv": "fd43bb2492ff98c5",
+   "team0.sight.csv": "7a695e34591e2cf5",
+   "team1.rows.csv": "e0021a79e062e7f2",
+   "team1.sight.csv": "932569d17fa5d1c3"
+  }
+ },
+ "App 自学版 对 原版1.8倍 | [p2]Two_cold_sides (2p).tmx | 4108": {
+  "结果": "win",
+  "出错": false,
+  "指纹": {
+   "过程": "ea5a860364127d9e",
+   "team0-复盘.txt": "108ed213faa989f7",
+   "team0.jsonl": "7a5f83e7422d9a9c",
+   "deeds.csv": "38b820bd1a8a00b3",
+   "team0.buys": "bb90a45145b5b77e",
+   "team0.done.csv": "84cb53e9a49a78a1",
+   "team0.fields": "26a35cdf03f71731",
+   "team0.rows.csv": "9e1885cd657953bc",
+   "team0.sight.csv": "ae0f6968e25f35e9",
+   "team1.rows.csv": "e663a62dc4bb3fb6",
+   "team1.sight.csv": "ce8b919bae4201ad"
+  }
+ },
+ "手写版 对 原版1.4倍 | [p2]Beach landing (2p) [by hxyy].tmx | 4100": {
+  "结果": "win",
+  "出错": false,
+  "指纹": {
+   "过程": "57185fd5ab0633a5",
+   "team1-复盘.txt": "664e2edbdd3e4255",
+   "team1.jsonl": "49ce193718527c97",
+   "deeds.csv": "31850d5ff4314d29",
+   "team0.rows.csv": "c5717f82ebc8938e",
+   "team0.sight.csv": "8de14b1b7b4d4b0c",
+   "team1.buys": "f50c9adf875dc5cf",
+   "team1.rows.csv": "66a8aaf4da53e49b",
+   "team1.sight.csv": "d5f548adaf558b6b"
+  }
+ },
+ "手写版 对 原版1.4倍 | [p2]Big Island (2p).tmx | 4101": {
+  "结果": "win",
+  "出错": false,
+  "指纹": {
+   "过程": "e7e2a69bf0526471",
+   "team1-复盘.txt": "ac81b36009722b8d",
+   "team1.jsonl": "8cad42a9dcfe5315",
+   "deeds.csv": "61dd1e4445d78c74",
+   "team0.rows.csv": "333496ed091058b2",
+   "team0.sight.csv": "8d97e82b3fd4f0be",
+   "team1.buys": "05b008ad3ef71c8b",
+   "team1.rows.csv": "8e58e8c58a0fb044",
+   "team1.sight.csv": "51485fb837c3f619"
+  }
+ },
+ "手写版 对 原版1.4倍 | [p2]Dire_Straight (2p) [by uber].tmx | 4102": {
+  "结果": "win",
+  "出错": false,
+  "指纹": {
+   "过程": "9d7260e3f979998c",
+   "team1-复盘.txt": "6a7941ec01bc5d3f",
+   "team1.jsonl": "819899c9d21ef56e",
+   "deeds.csv": "41b8bb9cc6a92b28",
+   "team0.rows.csv": "63a8513a92fe4c46",
+   "team0.sight.csv": "01d1785fb0496c54",
+   "team1.buys": "54c5d9e96b36264e",
+   "team1.rows.csv": "e194fe2bc11d039a",
+   "team1.sight.csv": "7c79d1f0a9b64e02"
+  }
+ },
+ "手写版 对 原版1.4倍 | [p2]Fire Bridge (2p) [by uber].tmx | 4103": {
+  "结果": "win",
+  "出错": false,
+  "指纹": {
+   "过程": "f2f012b1abe10f2f",
+   "team1-复盘.txt": "92d79baea6699787",
+   "team1.jsonl": "208ffd2db008226d",
+   "deeds.csv": "e11f48f33cf408e3",
+   "team0.rows.csv": "0db45771f1b5918f",
+   "team0.sight.csv": "7c2de200a90593bf",
+   "team1.buys": "f5b49eb770c627ae",
+   "team1.rows.csv": "e74c406170eebb1d",
+   "team1.sight.csv": "9e70d144f62a0437"
+  }
+ },
+ "手写版 对 原版1.4倍 | [p2]Hills_(2p)_[By Tstis & KPSS].tmx | 4104": {
+  "结果": "draw",
+  "出错": false,
+  "指纹": {
+   "过程": "0d3c7796a5f02fd5",
+   "team1-复盘.txt": "c9d93c86c4f54893",
+   "team1.jsonl": "868602a1bd241bb1",
+   "deeds.csv": "f872c5f22a53c4da",
+   "team0.rows.csv": "1ee8086c74afff15",
+   "team0.sight.csv": "9b31236a8edf84d0",
+   "team1.buys": "7ef17db0b6114508",
+   "team1.rows.csv": "7ebeef30aec81660",
+   "team1.sight.csv": "2de61fae74210c80"
+  }
+ },
+ "手写版 对 原版1.4倍 | [p2]Ice Island (2p).tmx | 4105": {
+  "结果": "win",
+  "出错": false,
+  "指纹": {
+   "过程": "803abbe371038985",
+   "team1-复盘.txt": "6c9025edde455528",
+   "team1.jsonl": "97a04cafde1b7f3e",
+   "deeds.csv": "e7e4e37eb1252791",
+   "team0.rows.csv": "685eeaf8e7d928d4",
+   "team0.sight.csv": "f7ae6661ecead124",
+   "team1.buys": "218e404c0b821572",
+   "team1.rows.csv": "32925dfa58feec70",
+   "team1.sight.csv": "15f0797d4df48e7c"
+  }
+ },
+ "手写版 对 原版1.4倍 | [p2]Lake (2p).tmx | 4106": {
+  "结果": "win",
+  "出错": false,
+  "指纹": {
+   "过程": "be3bec21d6e94183",
+   "team1-复盘.txt": "17a187d0ed646a31",
+   "team1.jsonl": "7351074afec138b6",
+   "deeds.csv": "a82ead5aa7dad86e",
+   "team0.rows.csv": "057fa2d4faa26409",
+   "team0.sight.csv": "45cd484bdb4bb233",
+   "team1.buys": "7d82aa57bc8442b4",
+   "team1.rows.csv": "9dd87846dc3bbb9a",
+   "team1.sight.csv": "2ed083ce991e34a1"
+  }
+ },
+ "手写版 对 原版1.4倍 | [p2]Small_Island (2p).tmx | 4107": {
+  "结果": "win",
+  "出错": false,
+  "指纹": {
+   "过程": "7f2ee15eeb42133e",
+   "team1-复盘.txt": "81e17881d8dc108c",
+   "team1.jsonl": "55a1d1e716be1f25",
+   "deeds.csv": "34ad7bd548cd5b22",
+   "team0.rows.csv": "5704d0074ad527c3",
+   "team0.sight.csv": "1f9e7973c6a2a8bb",
+   "team1.buys": "c1a108ae4c09a409",
+   "team1.rows.csv": "6cf89eb571a3e7b1",
+   "team1.sight.csv": "72565586ae124c50"
+  }
+ },
+ "手写版 对 原版1.4倍 | [p2]Two_cold_sides (2p).tmx | 4108": {
+  "结果": "win",
+  "出错": false,
+  "指纹": {
+   "过程": "8cf8b2052a90a468",
+   "team1-复盘.txt": "d2a910809b6f246e",
+   "team1.jsonl": "abe33d67bddec10d",
+   "deeds.csv": "9078acf02f9517d0",
+   "team0.rows.csv": "02b5fbcabeaa62cd",
+   "team0.sight.csv": "91daa777f42900ce",
+   "team1.buys": "cf6dbffd53454c89",
+   "team1.done.csv": "18baab19b60369f6",
+   "team1.rows.csv": "f1d19d42a259fa4d",
+   "team1.sight.csv": "b9dd2c4cb0c3c832"
+  }
+ },
+ "手写版全部招数 对 手写版 | [p2]Beach landing (2p) [by hxyy].tmx | 4100": {
+  "结果": "draw",
+  "出错": false,
+  "指纹": {
+   "过程": "f4070b91be95e49f",
+   "team0-复盘.txt": "793ad8b3fc58c178",
+   "team0.jsonl": "120b593e65d64333",
+   "team1-复盘.txt": "a2a69ec6e37e95f7",
+   "team1.jsonl": "88b1a6c95c0250c4",
+   "deeds.csv": "9e425373a66ccea1",
+   "team0.buys": "478976d8f5af2fee",
+   "team0.rows.csv": "ae3f4b0ae2d76f26",
+   "team0.sight.csv": "458ad6c9f8462270",
+   "team1.buys": "62e8ea13ea0e633c",
+   "team1.rows.csv": "d7a61ebac83fad11",
+   "team1.sight.csv": "dea954f01e1a8443"
+  }
+ },
+ "手写版全部招数 对 手写版 | [p2]Big Island (2p).tmx | 4101": {
+  "结果": "draw",
+  "出错": false,
+  "指纹": {
+   "过程": "e8bab17de04577eb",
+   "team0-复盘.txt": "170f39828a04b89d",
+   "team0.jsonl": "7a4ae67cc9cf636d",
+   "team1-复盘.txt": "e20fdd7b58d41084",
+   "team1.jsonl": "7e9392745621ca5d",
+   "deeds.csv": "aef732d0028b6833",
+   "team0.buys": "63f3c4b1e6f1619b",
+   "team0.rows.csv": "d6882f23f5ce8fa2",
+   "team0.sight.csv": "d17c66aca8c1e072",
+   "team1.buys": "e6d89a96088e9efe",
+   "team1.rows.csv": "626b132426036b8d",
+   "team1.sight.csv": "cc0fc2170e47cbe5"
+  }
+ },
+ "手写版全部招数 对 手写版 | [p2]Dire_Straight (2p) [by uber].tmx | 4102": {
+  "结果": "loss",
+  "出错": false,
+  "指纹": {
+   "过程": "b306be2042f7b566",
+   "team0-复盘.txt": "e48c656be4038660",
+   "team0.jsonl": "1ddfe5bb8d31ce1e",
+   "team1-复盘.txt": "345064e3db13030f",
+   "team1.jsonl": "6c7fd3606be14cc6",
+   "deeds.csv": "d5da02030c282449",
+   "team0.buys": "6af909bbe84fb537",
+   "team0.rows.csv": "6c691b2b9ed9d892",
+   "team0.sight.csv": "5290caaecf9fcf75",
+   "team1.buys": "923c6710da5d57b5",
+   "team1.rows.csv": "d49bbf27b42b8c5f",
+   "team1.sight.csv": "2b41c3e77a32e8b8"
+  }
+ },
+ "手写版全部招数 对 手写版 | [p2]Fire Bridge (2p) [by uber].tmx | 4103": {
+  "结果": "loss",
+  "出错": false,
+  "指纹": {
+   "过程": "ad8a0c18009c3fc5",
+   "team0-复盘.txt": "b8997faf540bfcdb",
+   "team0.jsonl": "8922b6435bb872e7",
+   "team1-复盘.txt": "afae120a2d581b0e",
+   "team1.jsonl": "6a82a3513de7350c",
+   "deeds.csv": "96b0208e770a847f",
+   "team0.buys": "39b5ed2a0b5900fa",
+   "team0.rows.csv": "e1a93e42074a9583",
+   "team0.sight.csv": "17741915912962d0",
+   "team1.buys": "17d0ba749ca31d92",
+   "team1.done.csv": "e7ef441b8b897f41",
+   "team1.rows.csv": "19bb488cdd51d51c",
+   "team1.sight.csv": "554419310fc27bcc"
+  }
+ },
+ "手写版全部招数 对 手写版 | [p2]Hills_(2p)_[By Tstis & KPSS].tmx | 4104": {
+  "结果": "draw",
+  "出错": false,
+  "指纹": {
+   "过程": "aa75c2cacad27c30",
+   "team0-复盘.txt": "60ad0074dd3e9760",
+   "team0.jsonl": "31e3a2bcad02dc07",
+   "team1-复盘.txt": "e77745af8b067cc6",
+   "team1.jsonl": "7de049899dc584a2",
+   "deeds.csv": "f781fa471b0bf341",
+   "team0.buys": "fe0b0903cc2c7b4a",
+   "team0.rows.csv": "9e97996a5f7e77aa",
+   "team0.sight.csv": "31669abfa8d3acd0",
+   "team1.buys": "b00e230ef48305bc",
+   "team1.rows.csv": "8cbba923ac0b4d01",
+   "team1.sight.csv": "f682566b8079ebfa"
+  }
+ },
+ "手写版全部招数 对 手写版 | [p2]Ice Island (2p).tmx | 4105": {
+  "结果": "loss",
+  "出错": false,
+  "指纹": {
+   "过程": "7bfa9e0c3f9f65e2",
+   "team0-复盘.txt": "9e30cc583a19ce3f",
+   "team0.jsonl": "6f8dff2f443e6bac",
+   "team1-复盘.txt": "35601dabd0a96329",
+   "team1.jsonl": "aadfd17acb2ae39b",
+   "deeds.csv": "55dc81448ff74bb1",
+   "team0.buys": "c123638b94091c69",
+   "team0.rows.csv": "0a12335841d5690a",
+   "team0.sight.csv": "45ddf28c9e5cf8bf",
+   "team1.buys": "2a6d84645d25044e",
+   "team1.rows.csv": "f96f60ac03642e0f",
+   "team1.sight.csv": "4e3f920875c3c140"
+  }
+ },
+ "手写版全部招数 对 手写版 | [p2]Lake (2p).tmx | 4106": {
+  "结果": "draw",
+  "出错": false,
+  "指纹": {
+   "过程": "4d8eae5dda7fd9b7",
+   "team0-复盘.txt": "f606f6622e992a48",
+   "team0.jsonl": "e47e733207fc560a",
+   "team1-复盘.txt": "edd5bd8fdb0d50e4",
+   "team1.jsonl": "4143c6148931d2b8",
+   "deeds.csv": "394c298e61302813",
+   "team0.buys": "466b42cdfe991b9a",
+   "team0.rows.csv": "b0afa961ab642386",
+   "team0.sight.csv": "594a81fc5917eb8c",
+   "team1.buys": "d71997d28b69e2d4",
+   "team1.rows.csv": "b2c2aa55f5334a55",
+   "team1.sight.csv": "98a0eb3ab654c178"
+  }
+ },
+ "手写版全部招数 对 手写版 | [p2]Small_Island (2p).tmx | 4107": {
+  "结果": "win",
+  "出错": false,
+  "指纹": {
+   "过程": "2c791981c482313f",
+   "team0-复盘.txt": "a4b1a120d508ad58",
+   "team0.jsonl": "dbba3d11dc1d0465",
+   "team1-复盘.txt": "76fa29067290b320",
+   "team1.jsonl": "fd7e439ea6138eb1",
+   "deeds.csv": "ba5dedd45396bc68",
+   "team0.buys": "5aa7f28c065304ef",
+   "team0.rows.csv": "6f9924ff6b959c44",
+   "team0.sight.csv": "6fc82ca0847495b8",
+   "team1.buys": "a4d8be1b8181f78f",
+   "team1.rows.csv": "69286fd42ec28a29",
+   "team1.sight.csv": "9767464ccbc2e89a"
+  }
+ },
+ "手写版全部招数 对 手写版 | [p2]Two_cold_sides (2p).tmx | 4108": {
+  "结果": "loss",
+  "出错": false,
+  "指纹": {
+   "过程": "556e7050439bc49e",
+   "team0-复盘.txt": "44eb90f02832a711",
+   "team0.jsonl": "139ebde7bf4d9d1c",
+   "team1-复盘.txt": "1ca51f2293e4c8f3",
+   "team1.jsonl": "2c79554cd78f6079",
+   "deeds.csv": "bbe26c4ec57c8e44",
+   "team0.buys": "34a4f909447134d8",
+   "team0.rows.csv": "a3a109f15a1be8c6",
+   "team0.sight.csv": "4fb6a453f5012b74",
+   "team1.buys": "552875b0a8703940",
+   "team1.done.csv": "6077075c08fdc427",
+   "team1.rows.csv": "bd3d71a9eeb7ea3a",
+   "team1.sight.csv": "3a4b8f891fb5b621"
+  }
+ },
+ "新大脑 对 第七期加断矿 | [p2]Beach landing (2p) [by hxyy].tmx | 4100": {
+  "结果": "draw",
+  "出错": false,
+  "指纹": {
+   "过程": "94caf8daf405a09b",
+   "team0-复盘.txt": "f264b17b503fd271",
+   "team0.jsonl": "2cc80cc67b85fce1",
+   "team1-复盘.txt": "abfa5848f4e67cd4",
+   "team1.jsonl": "56854dce444ad64c",
+   "deeds.csv": "2cacefc61b788b7a",
+   "team0.buys": "6b889a4cb62c1fd1",
+   "team0.done.csv": "f6fd5098e685705c",
+   "team0.fields": "67cfeaf78093811f",
+   "team0.rows.csv": "b04d3a480bc85305",
+   "team0.sight.csv": "a48444188a133c3e",
+   "team1.buys": "5a160445cdc05def",
+   "team1.done.csv": "a945f3dc7d70b03c",
+   "team1.fields": "32a75231b5b45366",
+   "team1.rows.csv": "2a1fcbfe93f3ce80",
+   "team1.sight.csv": "f2568669e73dd5ed"
+  }
+ },
+ "新大脑 对 第七期加断矿 | [p2]Big Island (2p).tmx | 4101": {
+  "结果": "draw",
+  "出错": false,
+  "指纹": {
+   "过程": "6fd4849b7c490361",
+   "team0-复盘.txt": "d921e43c21f48a69",
+   "team0.jsonl": "b243f0849bc9f164",
+   "team1-复盘.txt": "21d123f00b9c10c2",
+   "team1.jsonl": "90af46a3c7796ebf",
+   "deeds.csv": "90170796c6ef752c",
+   "team0.buys": "0bad4dd480c077bf",
+   "team0.done.csv": "1f31177f9c6d901f",
+   "team0.fields": "34c9fcc38cdc8c44",
+   "team0.rows.csv": "1ada3da47022d5fc",
+   "team0.sight.csv": "e911c172061004b7",
+   "team1.buys": "ca6a39253a74853c",
+   "team1.done.csv": "7cd5dee450b7318b",
+   "team1.fields": "a8852c971b8b4175",
+   "team1.rows.csv": "33e942bdbf3c0151",
+   "team1.sight.csv": "b3d7370b1b190e73"
+  }
+ },
+ "新大脑 对 第七期加断矿 | [p2]Dire_Straight (2p) [by uber].tmx | 4102": {
+  "结果": "loss",
+  "出错": false,
+  "指纹": {
+   "过程": "16728110cc1230ea",
+   "team0-复盘.txt": "ab939c590344204d",
+   "team0.jsonl": "5d3c583cbfc512c5",
+   "team1-复盘.txt": "f11c5ee388d9032b",
+   "team1.jsonl": "7a892d773b460866",
+   "deeds.csv": "f3fc7516c5d8688a",
+   "team0.buys": "3152b60aaf316893",
+   "team0.done.csv": "9af2bfd42df998ca",
+   "team0.fields": "0c523030d0c45105",
+   "team0.rows.csv": "b4f4e8e8739165ef",
+   "team0.sight.csv": "e4c624b0def1c411",
+   "team1.buys": "4ad1477e15dff4a4",
+   "team1.done.csv": "c086f725fb1ea8ee",
+   "team1.fields": "1ac9236ab18b6086",
+   "team1.rows.csv": "f84e7b77600eb47f",
+   "team1.sight.csv": "6688e43b5512b191"
+  }
+ },
+ "新大脑 对 第七期加断矿 | [p2]Fire Bridge (2p) [by uber].tmx | 4103": {
+  "结果": "loss",
+  "出错": false,
+  "指纹": {
+   "过程": "014d839693267089",
+   "team0-复盘.txt": "01b9f5cf97f9e6f7",
+   "team0.jsonl": "cc3468ccf94df0eb",
+   "team1-复盘.txt": "f9c769e36edc07a2",
+   "team1.jsonl": "da89eca651b22fb3",
+   "deeds.csv": "38e6e5edcab55882",
+   "team0.buys": "803ec41da66befef",
+   "team0.done.csv": "d69f37c7ea91bd97",
+   "team0.fields": "feb9378250802f06",
+   "team0.rows.csv": "669a9db5a196565e",
+   "team0.sight.csv": "787a6b67b6eb9adb",
+   "team1.buys": "34358e90b5c6fbab",
+   "team1.done.csv": "2333f1abdc14cc1d",
+   "team1.fields": "8f7b3d57f69992c3",
+   "team1.rows.csv": "2c5a446364271dca",
+   "team1.sight.csv": "0cc3f2134488c0ed"
+  }
+ },
+ "新大脑 对 第七期加断矿 | [p2]Hills_(2p)_[By Tstis & KPSS].tmx | 4104": {
+  "结果": "win",
+  "出错": false,
+  "指纹": {
+   "过程": "fd057d4f63395dfc",
+   "team0-复盘.txt": "9a51673a129fa166",
+   "team0.jsonl": "23d4af3836117590",
+   "team1-复盘.txt": "b07b9b588bdcf777",
+   "team1.jsonl": "0fca4cf21591fe1b",
+   "deeds.csv": "e504a7b347ff52d3",
+   "team0.buys": "2156ef1915e9181c",
+   "team0.done.csv": "10eb2620df50a2aa",
+   "team0.fields": "3073d004557babf6",
+   "team0.rows.csv": "ce923c2492e340a0",
+   "team0.sight.csv": "7da190c4106e328d",
+   "team1.buys": "6a364b2ba19e66bf",
+   "team1.done.csv": "5b19dad37df83a28",
+   "team1.fields": "aabbb53947cfeb1b",
+   "team1.rows.csv": "399edb61133f7adc",
+   "team1.sight.csv": "00ce9caadb77cecf"
+  }
+ },
+ "新大脑 对 第七期加断矿 | [p2]Ice Island (2p).tmx | 4105": {
+  "结果": "win",
+  "出错": false,
+  "指纹": {
+   "过程": "b91b103af68ddf50",
+   "team0-复盘.txt": "867ddd199103be99",
+   "team0.jsonl": "d1aa90e56650f06b",
+   "team1-复盘.txt": "db4dbb05374db7d0",
+   "team1.jsonl": "de19f82233db2f3d",
+   "deeds.csv": "ef82b19141c5a1ab",
+   "team0.buys": "42fe176d86f91da6",
+   "team0.done.csv": "df7f72c65d9fed92",
+   "team0.fields": "595c31b2856d430a",
+   "team0.rows.csv": "5a8aae11142db82b",
+   "team0.sight.csv": "1b2438b4462615c8",
+   "team1.buys": "726d0519397c5a65",
+   "team1.done.csv": "06e387fa3cd354e5",
+   "team1.fields": "c86e8105ff384495",
+   "team1.rows.csv": "359b1288e07658af",
+   "team1.sight.csv": "00ba016abdbb432c"
+  }
+ },
+ "新大脑 对 第七期加断矿 | [p2]Lake (2p).tmx | 4106": {
+  "结果": "draw",
+  "出错": false,
+  "指纹": {
+   "过程": "241efd8eb6205f38",
+   "team0-复盘.txt": "b06314c8dd9b6544",
+   "team0.jsonl": "b0f2e2acb5076128",
+   "team1-复盘.txt": "529d798874d16e05",
+   "team1.jsonl": "05dcee76c5f6c01a",
+   "deeds.csv": "1b5a64347baa85fb",
+   "team0.buys": "ec0958bc461315ea",
+   "team0.done.csv": "47d0fd7490d6b148",
+   "team0.fields": "ef2b5130010c5108",
+   "team0.rows.csv": "7cfaceda72b60cc5",
+   "team0.sight.csv": "f3e173ff331752d9",
+   "team1.buys": "fe31ab68072b84d3",
+   "team1.done.csv": "ece9645bfbb1dc82",
+   "team1.fields": "08610fb11112d9b2",
+   "team1.rows.csv": "1ce2e06d58a9ff58",
+   "team1.sight.csv": "87e2bdc713bf6ade"
+  }
+ },
+ "新大脑 对 第七期加断矿 | [p2]Small_Island (2p).tmx | 4107": {
+  "结果": "win",
+  "出错": false,
+  "指纹": {
+   "过程": "6e8cbcf4f75fb1f2",
+   "team0-复盘.txt": "2c3b029c4b250d77",
+   "team0.jsonl": "cdbf706fdc206422",
+   "team1-复盘.txt": "320aef77516b5f37",
+   "team1.jsonl": "3dde6d51ace7c491",
+   "deeds.csv": "9626decf5ae224c0",
+   "team0.buys": "885e451ccb2a8b37",
+   "team0.done.csv": "dee08dd865b1f10f",
+   "team0.fields": "51d0fe32b5458b9d",
+   "team0.rows.csv": "8e9504b76cdc9d1c",
+   "team0.sight.csv": "c0ea68d4b9d9672e",
+   "team1.buys": "4fdb1ece4f0f67f7",
+   "team1.done.csv": "c2d26f387fbf887d",
+   "team1.fields": "672a91768a33653d",
+   "team1.rows.csv": "be7affefa4365ee8",
+   "team1.sight.csv": "1ad6ab3072b5e576"
+  }
+ },
+ "新大脑 对 第七期加断矿 | [p2]Two_cold_sides (2p).tmx | 4108": {
+  "结果": "loss",
+  "出错": false,
+  "指纹": {
+   "过程": "8c325619c1d7b34d",
+   "team0-复盘.txt": "09b7ea39ce05481d",
+   "team0.jsonl": "bed18d3b05dfad0f",
+   "team1-复盘.txt": "42e622e5445b2081",
+   "team1.jsonl": "ff5c710e7c5ed413",
+   "deeds.csv": "1f85843e9d0d761c",
+   "team0.buys": "c79735fe3be5b269",
+   "team0.done.csv": "fc6b550aa765e07f",
+   "team0.fields": "af6969da26c7db39",
+   "team0.rows.csv": "e412a8d3cd24110c",
+   "team0.sight.csv": "138bdb4546ececab",
+   "team1.buys": "1eb83451ea7eb459",
+   "team1.done.csv": "6f9982e0dd144d99",
+   "team1.fields": "6870d191dc00f319",
+   "team1.rows.csv": "26136dc6490a2aff",
+   "team1.sight.csv": "4e5400d492730bb8"
+  }
+ }
+}
