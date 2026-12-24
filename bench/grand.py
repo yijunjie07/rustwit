@@ -431,25 +431,43 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, ga
                 )
             )
 
-        def lean(j):
+        box = f'{out}/局{r:03d}-{by:03d}'  # 打完一局存一局，断了不用从头打；学完这一轮就删掉
+        os.makedirs(box, exist_ok=True)
+
+        def lean(kj):
+            k, j = kj
+            f = f'{box}/{k}.pkl'
+            if os.path.exists(f):
+                return pickle.load(open(f, 'rb'))
             g, X, C, W = play(j)
             keep = [w.partition('~')[0] == cur for w in j[3]]
-            return (
+            q = (
                 g,
                 X,
-                [c if k else [] for c, k in zip(C, keep)],
-                [w if k else [] for w, k in zip(W, keep)],
+                [c if y else [] for c, y in zip(C, keep)],
+                [w if y else [] for w, y in zip(W, keep)],
             )  # 对手的选择学不到东西，不占内存
+            pickle.dump(q, open(f + '.tmp', 'wb'))
+            os.replace(f + '.tmp', f)
+            return q
 
         with ThreadPoolExecutor(64) as ex:
-            return cur, list(ex.map(lean, J)), time.time() - t0
+            return cur, list(ex.map(lean, enumerate(J))), time.time() - t0
 
     side = ThreadPoolExecutor(1)
     coming = None
     begin = time.time()
+
+    def begun(r):
+        """上次断在这一轮的话，接着用当时的那一版打"""
+        old = glob.glob(f'{out}/局{r:03d}-*')
+        return int(old[0][-3:]) if old else r - 1
+
+    if at and at % 2 == 0 and f'考试（第 {at} 轮 平均版）' not in open(out + '/过程.txt').read():
+        test(avg(at), f'第 {at} 轮 平均版', start, rival, guess, more, say)  # 上次没考完，补考
     for r in range(at + 1, rounds + 1):
         t0 = time.time()
-        cur, D, took_ = coming.result() if coming else fresh(r, r - 1)
+        cur, D, took_ = coming.result() if coming else fresh(r, begun(r))
         t1 = time.time()
         final = r == rounds or time.time() - begin > hours * 3600
         ahead = lambda: None if final else side.submit(fresh, r + 1, r - 1)  # 学的时候电脑不闲着：先用现在这版打下一轮
@@ -552,6 +570,8 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, ga
         )
         store(mind.cpu(), raw(r))
         store(ema.cpu(), avg(r))
+        for d in glob.glob(f'{out}/局{r:03d}-*'):
+            shutil.rmtree(d)
         ema.to(dev)
         if r % 2 == 0 or final:
             test(avg(r), f'第 {r} 轮 平均版', start, rival, guess, more, say)
