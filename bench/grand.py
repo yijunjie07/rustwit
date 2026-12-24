@@ -333,9 +333,25 @@ def batches(C, W, ids, B, r=None):
     return out if r is None else [out[k] for k in r.permutation(len(out))]
 
 
-def many(jobs):
+def many(jobs, box=None):
+    """box：打完一局存一局的文件夹，断了接着打（只存成绩，不存战场）"""
+
+    def one(kj):
+        k, j = kj
+        f = f'{box}/{k}.pkl'
+        if box and os.path.exists(f):
+            return pickle.load(open(f, 'rb'))
+        r = play(j)
+        if box:
+            r = (r[0],)
+            pickle.dump(r, open(f + '.tmp', 'wb'))
+            os.replace(f + '.tmp', f)
+        return r
+
+    if box:
+        os.makedirs(box, exist_ok=True)
     with ThreadPoolExecutor(64) as ex:
-        return list(ex.map(play, jobs))
+        return list(ex.map(one, enumerate(jobs)))
 
 
 def test(f, tag, start, rival, guess, more, say):
@@ -355,7 +371,8 @@ def test(f, tag, start, rival, guess, more, say):
     J += [('原版3.7倍', m, s, side, two(side, me, ''), 3) for s in S[:4] for m in N for side in (0, 1)] + [
         (w, m, S[0], i % 2, two(i % 2, me, rival + '@' + W[w] + '~0.3'), 0) for i, m in enumerate(N) for w in W
     ]
-    r = many([(m, s, side, who, lv, guess, more) for _, m, s, side, who, lv in J])
+    box = f'{os.path.dirname(f)}/考-{os.path.basename(f)}'
+    r = many([(m, s, side, who, lv, guess, more) for _, m, s, side, who, lv in J], box)
     V, P, top, K = collections.defaultdict(list), collections.defaultdict(dict), [], collections.defaultdict(collections.Counter)
     long = collections.defaultdict(list)
     for (w, m, s, side, _, _), (g, *_) in zip(J, r):
@@ -380,6 +397,7 @@ def test(f, tag, start, rival, guess, more, say):
         + ' '.join(f'{k}×{n}' for k, n in collections.Counter(top).most_common(3))
         + f"/{len(top)}；出错 {sum(bool(g['error']) for g, *_ in r)}"
     )
+    shutil.rmtree(box)
 
 
 def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, gate, hours, decay=0.9995):
@@ -393,7 +411,14 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, ga
     out, start, rival, guess, hands = map(os.path.abspath, (out, start, rival, guess, hands))
     dev = 'mps' if torch.backends.mps.is_available() else 'cpu'
     L = open(out + '/过程.txt', 'a')
-    say = lambda *x: (print(*x, flush=True), print(*x, file=L, flush=True))
+
+    def say(*x):
+        print(*x, file=L, flush=True)  # 先写进文件；连接断了，屏幕写不出去也不要紧
+        try:
+            print(*x, flush=True)
+        except OSError:
+            sys.stdout = open(os.devnull, 'w')
+
     referee.say = lambda *x: say(*x)
     arena.crew.start(jobs)
     more = [f'-Drwbrain.micro.{t}={hands}' for t in (0, 1)]
@@ -403,7 +428,6 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, ga
         m0 = load(start, 'cpu')
         store(m0, raw(0))
         store(m0, avg(0))
-        test(avg(0), '起点', start, rival, guess, more, say)
     at = max(int(f[-8:-5]) for f in glob.glob(out + '/平均[0-9][0-9][0-9].mind') if os.path.exists(f + '.pt'))
     past = pickle.load(open(out + '/裁判.pkl', 'rb')) if os.path.exists(out + '/裁判.pkl') else []
     ema = load(avg(at), dev)
@@ -468,8 +492,9 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, ga
         old = glob.glob(f'{out}/局{r:03d}-*')
         return int(old[0][-3:]) if old else r - 1
 
-    if at and at % 2 == 0 and f'考试（第 {at} 轮 平均版）' not in open(out + '/过程.txt').read():
-        test(avg(at), f'第 {at} 轮 平均版', start, rival, guess, more, say)  # 上次没考完，补考
+    tag = f'第 {at} 轮 平均版' if at else '起点'
+    if at % 2 == 0 and f'考试（{tag}）' not in open(out + '/过程.txt').read():
+        test(avg(at), tag, start, rival, guess, more, say)  # 起点还没考，或者上次没考完
     for r in range(at + 1, rounds + 1):
         t0 = time.time()
         cur, D, took_ = coming.result() if coming else fresh(r, begun(r))
@@ -499,9 +524,15 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, ga
             g, k, x, c, m = tensors([C[q] for q in i], [W[q] for q in i], dev)
             return torch.log_softmax(mind(g, k, x, c, m)[0] / HEAT, 1)
 
-        with torch.no_grad():
-            for i in batches(C, W, ids, 1024):
-                P0[torch.from_numpy(i).to(dev)] = odds(i).gather(1, took[torch.from_numpy(i).to(dev), None])[:, 0]
+        def sure(P):
+            """现在这一版对每次选择有多大把握"""
+            with torch.no_grad():
+                for i in batches(C, W, ids, 1024):
+                    j = torch.from_numpy(i).to(dev)
+                    P[j] = odds(i).gather(1, took[j, None])[:, 0]
+            return P
+
+        sure(P0)
 
         gap = np.abs(P0.exp().cpu().numpy() - np.array([c[2] for c in C]))
         if np.median(gap) > 0.005 or np.quantile(gap, 0.99) > 0.08:  # 记录会把数字取整，少数选择差两三个百分点是正常的
@@ -539,6 +570,9 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, ga
             coming = ahead()
         if raw(r - 1) != cur:
             mind = load(raw(r - 1), dev)  # 接着最新的学；上面的把握用的是当时打的那一版
+        P1 = (
+            P0 if raw(r - 1) == cur else sure(torch.zeros(len(C), device=dev))
+        )  # 改了多少，和这一轮开始时比；和打局的那一版比会一开始就超线
         op = torch.optim.Adam(mind.parameters(), lr=lr, eps=1e-5)
         passes = 0
         far = 0
@@ -556,7 +590,8 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, ga
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(mind.parameters(), 0.5)
                 op.step()
-                kl.append(((q - 1) - d).mean().detach())
+                step = (lp - P1[j]).detach()
+                kl.append((step.exp() - 1 - step).mean())
                 en.append(e.detach())
                 if len(kl) % 20 == 0 and torch.stack(kl[-20:]).mean().item() > 0.03:
                     break  # 一遍还没过完就改得太多，马上收手
