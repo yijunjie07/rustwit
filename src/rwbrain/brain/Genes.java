@@ -1,0 +1,39 @@
+package rwbrain.brain;
+
+import java.lang.reflect.Field;
+
+/** Every number that shapes a style of play. Training changes these; the rules stay the same.
+ *  Set with -Drwbrain.plan="name=value,..." for all teams or -Drwbrain.plan.0=... for one. */
+final class Genes {
+    // economy
+    float workersEarly = 2, workersMax = 5, factoryAt = 2, factory2At = 5, factoryMoney = 2400, factoryMax = 6, airEvery = 3;
+    float upgradeAt = 4, mineUpgrade = 5, factoryUpgrade = 8, t3Power = 6000, t3Ratio = 1.2f, saveShare = 0.4f, saveArmy = 1500;
+    /** Seconds during which spare money must not go into upgrades while pools are free: a new mine pays back in 1 minute, an upgrade in 4. */
+    float expandFirst = 0;
+    // army make-up
+    float heavy = 10, light = 5, hover = 3.5f, artillery = 3, artilleryShare = 0.25f, artilleryAt = 2000;
+    // fighting
+    float firstWave = 2400, waveStep = 900, waveRatio = 1.25f, retreat = 1.35f, guard = 0.8f, join = 1600, wing = 2400, wingRisk = 0.45f;
+    // tricks: share of the army sent to cut mines, and whether the main attack waits until the raid has drawn the enemy away
+    float raid = 0, raidSize = 4, feint = 0;
+    /** Minute at which a worker sneaks off to build a hidden factory behind the enemy; 0 = never. */
+    float proxy = 0;
+    /** Base trade: go for their base once their field army is this many times ours, instead of dying at home; 0 = never. */
+    float swap = 0;
+    /** Feigned retreat: lure them onto the reserve when it is worth this share of the wave; 0 = never. */
+    float bait = 0;
+
+    static Genes of(int team) {
+        Genes g = new Genes();
+        g.set(System.getProperty("rwbrain.plan." + team, System.getProperty("rwbrain.plan", "")));
+        return g;
+    }
+    void copy(Genes o) { try { for (Field f : Genes.class.getDeclaredFields()) f.setFloat(this, f.getFloat(o)); } catch (IllegalAccessException x) { throw new IllegalStateException(x); } }
+    void set(String s) {
+        for (String kv : s.split(",")) {
+            int i = kv.indexOf('='); if (i < 0) continue;
+            try { Field f = Genes.class.getDeclaredField(kv.substring(0, i).trim()); f.setFloat(this, Float.parseFloat(kv.substring(i + 1))); }
+            catch (Exception x) { throw new IllegalArgumentException("bad gene " + kv); }
+        }
+    }
+}

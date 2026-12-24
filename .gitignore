@@ -1,0 +1,15 @@
+build/
+lib/
+.game/
+.play/
+.venv/
+app/src-tauri/target/
+app/src-tauri/gen/
+app/brains/*/*.jar
+dist/
+app/brains/
+crew/
+数据/
+资料/
+__pycache__/
+.DS_Store
