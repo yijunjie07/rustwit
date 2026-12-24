@@ -86,6 +86,7 @@ public final class Brain {
         ferry = new Ferry(this);
         log = new MatchLog(this);
         guess = new Guess(this);
+        Trial.of(this);
         // Start positions are public map knowledge; everything else about the enemy has to be seen.
         for (int k = 0; k < am.bE.size(); k++) {
             am u = (am) am.bE.get(k);
@@ -168,6 +169,7 @@ public final class Brain {
         commander.step(tick);
         if (coach == null && System.getProperty("rwbrain.coach." + me.k) != null) coach = Coach.of(this);
         if (coach != null) coach.step(tick);
+        if (Trial.OF[me.k] != null) Trial.OF[me.k].step(tick);
         scouting.step(tick);
         raids.step(tick);
         army.step(tick);

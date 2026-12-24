@@ -94,6 +94,7 @@ public final class Arena {
         int winner = -1, tick = 1;
         long wall = System.nanoTime();
         for (; tick <= maxTicks; tick++) {
+            if (tick == RESEED_AT) seedAll(Long.parseLong(RESEED[1]));
             game.a(1.0f);
             if (tick % 15 == 0) {
                 track(t0, t1, tick);
@@ -133,6 +134,9 @@ public final class Arena {
         System.exit(0);
     }
 
+    /** "tick:seed": from here on the same game goes on with other luck (bench/orders.py). */
+    private static final String[] RESEED = System.getProperty("rwbrain.reseed", "-1:0").split(":");
+    private static final int RESEED_AT = Integer.parseInt(RESEED[0]);
     private static final double EARLY = Double.parseDouble(System.getProperty("rwbrain.early", "0"));
     private static int lead;
     private static double worth(n t) {

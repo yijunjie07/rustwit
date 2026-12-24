@@ -54,6 +54,7 @@ final class Game {
     static final boolean[] loose = new boolean[128];
     private static List<y> hands(a me, List<y> us, boolean leave) {
         if (Coach.OF[me.k] != null) us = Coach.OF[me.k].filter(us);
+        if (Trial.OF[me.k] != null) us = Trial.OF[me.k].filter(us);
         if (Handling.OF[me.k] != null) us = Handling.OF[me.k].filter(us, leave);
         if (!loose[me.k]) return us;
         List<y> r = new ArrayList<y>();
