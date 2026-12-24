@@ -74,12 +74,20 @@ def free(s):
     HAVE.get(s.who, set()).discard(s)
 
 
+def closed():
+    """crew/帮手到几点 里写着时间（秒）：过了就不再派局；再过 12 小时自动作废，免得挡住以后的训练"""
+    try:
+        return 0 < time.time() - float(open(C + '/帮手到几点').read()) < 12 * 3600
+    except (OSError, ValueError):
+        return False
+
+
 def ask(who):
     """帮手来要局：没到四成就给它一个空位，到了就先歇着"""
     with LOCK:
         have = HAVE.setdefault(who, set())
         MOST[who] = max(MOST.get(who, 0), len(have) + REST.get(who, 0) + 1)
-        if len(have) >= max(1, int(MOST[who] * SHARE)):
+        if closed() or len(have) >= max(1, int(MOST[who] * SHARE)):
             REST[who] = REST.get(who, 0) + 1
             return None
         q = Slot(who)
