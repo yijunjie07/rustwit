@@ -11,13 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 f, G, M = map(os.path.abspath, sys.argv[1:4])
 K = int((sys.argv[4:] or [2])[0])
 S = int((sys.argv[5:] or [18000])[0])
-N = [
-    m
-    for m in sorted(os.listdir(arena.MAPS))
-    if m.startswith('[p2]')
-    and m.endswith('.tmx')
-    and any(q in m for q in 'Beach,Big Is,Dire,Fire,Hills,Ice,Lake,Small,Two'.split(','))
-]
+N = arena.names()
 KIND = ('对打',) if os.environ.get('ONLY') else ('对打', '有微操 对 1.8 倍原版', '没有微操 对 1.8 倍原版')
 
 

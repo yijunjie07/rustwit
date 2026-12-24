@@ -6,7 +6,7 @@ import sys, os, argparse, tempfile, shutil, time, numpy as np
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import arena, school
+import arena, nets, school
 from concurrent.futures import ThreadPoolExecutor
 
 K, E = 8, 34
@@ -40,7 +40,7 @@ def fit(X, Y, G):
 
     def one(k):
         q = np.random.default_rng(k)
-        net = school.Net(E, [32], k)
+        net = nets.Net(E, [32], k)
         net.mu = X.mean(0)
         net.sd = X.std(0) + 2e-2
         net.b[-1][:] = Y[tr, k].mean()
@@ -82,11 +82,7 @@ def save(nets, f):
 
 if __name__ == '__main__':
     me, out, N = os.path.abspath(sys.argv[1]), sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 400
-    names = [
-        m
-        for m in sorted(os.listdir(arena.MAPS))
-        if m.startswith('[p2]') and m.endswith('.tmx') and any(q in m for q in school.A.maps.split(','))
-    ]
+    names = arena.names()
     R = school.R
     t0 = time.time()
 

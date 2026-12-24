@@ -14,11 +14,7 @@ import numpy as np, school, arena
 school.A.guess = G
 school.A.jobs = int(os.environ.get('JOBS', 10))
 school.A.min = 25
-N = [
-    m
-    for m in sorted(os.listdir(arena.MAPS))
-    if m.startswith('[p2]') and m.endswith('.tmx') and any(q in m for q in school.A.maps.split(','))
-]
+N = arena.names()
 B = [(n, f if f.startswith('rules') else os.path.abspath(f)) for n, _, f in (b.partition('=') for b in B)]
 foe = next(f for _, f in B if not f.startswith('rules'))
 seat = lambda me, him, side: [me, him] if side == 0 else [him, me]

@@ -13,11 +13,7 @@ import numpy as np, school, arena
 school.A.guess = G
 school.A.jobs = int(os.environ.get('JOBS', 10))
 school.A.min = 25
-N = [
-    m
-    for m in sorted(os.listdir(arena.MAPS))
-    if m.startswith('[p2]') and m.endswith('.tmx') and any(q in m for q in school.A.maps.split(','))
-]
+N = arena.names()
 AT = int(os.environ.get('AT', 480))  # 我方从第几秒开始应对；早于 7 分钟时，对手从开局就是那种打法
 T = {t: f'{t}:0:9999' if AT < 420 else f'swarm:0:420+{t}:420:9999' for t in ('air', 'sea', 'wall', 'hover')}
 T['swarm'] = 'swarm:0:9999'

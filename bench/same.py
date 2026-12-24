@@ -24,7 +24,6 @@ BRAINS = os.path.join(arena.P, '大脑')
 SCHOOL, MIND, HANDS, GUESS = (
     os.path.join(BRAINS, f) for f in ('买兵-第七期.buy', '新大脑-模仿.mind', '微操.net', '猜对手.guess')
 )
-MAPS = 'Beach,Big Is,Dire,Fire,Hills,Ice,Lake,Small,Two'.split(',')
 TRICKS = 'raid=0.3,raidSize=4,feint=1,proxy=2,swap=0.8,bait=0.3'
 
 # 名字: (0 号位, 1 号位, 原版难度)。每一方是 (买兵的大脑, 有没有微操, 随机度, 旋钮)；大脑 'rules' 是手写版，None 是原版
@@ -79,9 +78,7 @@ def main():
     ap.add_argument('--save', action='store_true')
     ap.add_argument('--jobs', type=int, default=8)
     a = ap.parse_args()
-    names = [
-        m for m in sorted(os.listdir(arena.MAPS)) if m.startswith('[p2]') and m.endswith('.tmx') and any(q in m for q in MAPS)
-    ]
+    names = arena.names()
     t = time.time()
     with ThreadPoolExecutor(a.jobs) as ex:
         now = dict(ex.map(play, [(c, m, 4100 + i) for c in CASES for i, m in enumerate(names)]))

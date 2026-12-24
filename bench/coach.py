@@ -6,7 +6,7 @@ import sys, os, argparse, shutil
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import arena, grand
+import arena
 
 d, m, s, her, me, G, H = sys.argv[1:8]
 side = int((sys.argv[8:] or [0])[0])
@@ -14,7 +14,7 @@ d = os.path.abspath(d)
 shutil.rmtree(d, True)
 os.makedirs(d)
 her, me, G, H = map(os.path.abspath, (her, me, G, H))
-m = [x for x in grand.names() if m in x][0]
+m = [x for x in arena.names() if m in x][0]
 a = argparse.Namespace(work=d + '/game', min=30, plan='', versus='')
 os.makedirs(a.work)
 a.extra = lambda _: (

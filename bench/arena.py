@@ -16,6 +16,15 @@ MAPS = os.path.join(P, '.game/assets/maps/skirmish')
 LAND = ['Two_cold_sides', 'Hills_', 'Fire Bridge', 'Big Island', 'Dire_Straight', 'Lake']
 
 
+def names(maps='Beach,Big Is,Dire,Fire,Hills,Ice,Lake,Small,Two'):
+    """训练和考试用的双人图"""
+    return [
+        m
+        for m in sorted(os.listdir(MAPS))
+        if m.startswith('[p2]') and m.endswith('.tmx') and any(q in m for q in maps.split(','))
+    ]
+
+
 def wilson(w, n):
     if not n:
         return 0, 0

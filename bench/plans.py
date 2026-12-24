@@ -6,7 +6,7 @@ import sys, os, re, json, time, argparse, threading, tempfile, shutil, collectio
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import arena, grand
+import arena
 from concurrent.futures import ThreadPoolExecutor
 
 AIR = ('c_heli', 'lightGun', 'gunShip', 'c_interc', 'bomber', 'missileAir', 'ampAir', 'dropship', 'spy')
@@ -181,10 +181,10 @@ def go(j):
     g = arena.play((m, s, side, 0, a))
     over.set()
     t.join(2)
-    import school
+    import records
 
-    C = [school.choices(f"{g['dir']}/log/team{q}.buys") for q in (0, 1)]
-    D = school.deeds(g['dir'] + '/log', C)[1 - side]
+    C = [records.choices(f"{g['dir']}/log/team{q}.buys") for q in (0, 1)]
+    D = records.deeds(g['dir'] + '/log', C)[1 - side]
     o = open(g['dir'] + '/out.txt', errors='replace').read()
     shutil.rmtree(w, ignore_errors=True)
     q = collections.Counter()
@@ -210,7 +210,7 @@ if __name__ == '__main__':
     P = sys.argv[8:] or list(PLAN)
     t = time.time()
     with ThreadPoolExecutor(int(os.environ.get('JOBS', 5))) as ex:
-        R = list(ex.map(go, [(p, m, S0 + k, (i + k) % 2) for k in range(K) for i, m in enumerate(grand.names()) for p in P]))
+        R = list(ex.map(go, [(p, m, S0 + k, (i + k) % 2) for k in range(K) for i, m in enumerate(arena.names()) for p in P]))
     json.dump(R, open(out, 'w'), ensure_ascii=False)
     for p in P:
         r = [x for x in R if x['plan'] == p]

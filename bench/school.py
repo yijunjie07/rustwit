@@ -34,11 +34,11 @@ else:
 os.environ.setdefault('OMP_NUM_THREADS', '4')
 sys.path.insert(0, P + '/bench')
 sys.dont_write_bytecode = True
-K, OWN, NX = 35, 13, 28
-H = 2 + K
-NR = H + NX + 2
-GUESS, MATCH = 8, 3
-S, F = NX + 8 + GUESS, 38 + MATCH
+import referee
+from nets import Net, Pile, odds, scale, soft, wide
+from records import F, S, choices, deeds, fights, rows
+from referee import TRY, credit, gains, judge
+
 R = random.Random(11)
 OUT = os.path.abspath(A.out)
 # 老师的风格：只动运营和造兵，不动打仗
@@ -71,60 +71,7 @@ def say(*a):
         pass  # 连接断了也接着练
 
 
-# ---------- 打一局，收记录 ----------
-def rows(f):
-    try:
-        L = [r for r in (l.split(',') for l in open(f)) if len(r) == NR]
-        return np.array(L, dtype=np.float32).reshape(-1, NR)
-    except OSError:
-        return np.zeros((0, NR), np.float32)
-
-
-def choices(f):
-    """[(秒, 选了第几个, 当时概率, 局势, 各选择)]，数值是百分之一"""
-    try:
-        z = np.fromfile(f, '>i2').astype(np.int16)
-    except OSError:
-        return []
-    r, i = [], 0
-    while i + 4 <= len(z):
-        n = int(z[i + 1])
-        e = i + 4 + S + n * F
-        if e > len(z):
-            break
-        r.append((int(z[i]), int(z[i + 2]), z[i + 3] / 30000, z[i + 4 : i + 4 + S], z[i + 4 + S : e].reshape(n, F)))
-        i = e
-    return r
-
-
-def deeds(d, C):
-    """每一方每次真正买成的战斗单位和炮塔：[(第几次选择, 类型, 造价, 出生秒, 死亡秒或-1, 打掉的价值)]"""
-    try:
-        U = [
-            (int(a), t, int(c), int(b), int(x), int(v))
-            for a, t, c, b, x, v in (l.strip().split(',') for l in open(d + '/deeds.csv'))
-        ]
-    except OSError:
-        return [[], []]
-    r = []
-    for t in (0, 1):
-        q, o = {}, []
-        for u in U:
-            if u[0] == t and u[3] > 1:
-                q.setdefault(u[1], []).append(u)
-        try:
-            B = [l.rstrip('\n').split(',') for l in open(f'{d}/team{t}.done.csv')]
-        except OSError:
-            B = []
-        for row, key, sec in B:  # 同一种东西：先买的先造好
-            L = q.get(key.replace('·前线', ''))
-            while L and L[0][3] < int(sec) - 3:
-                L.pop(0)
-            if L:
-                u = L.pop(0)
-                o.append((int(row), *u[1:]))
-        r.append(o)
-    return r
+referee.say = say
 
 
 def game(j, early=0, mins=0):
@@ -182,123 +129,6 @@ def many(jobs, early=0):
         return list(ex.map(lambda j: game(j, 0 if '' in j[3] else early), jobs))  # 对原版的局打到底，不然学不会收尾
 
 
-# ---------- 网络 ----------
-class Net:
-    def __init__(s, n, hidden, seed=0):
-        r = np.random.default_rng(seed)
-        z = [n] + hidden + [1]
-        s.mu = np.zeros(n, np.float32)
-        s.sd = np.ones(n, np.float32)
-        s.w = [r.normal(0, 1 / np.sqrt(z[i]), (z[i], z[i + 1])).astype(np.float32) for i in range(len(z) - 1)]
-        s.b = [np.zeros(k, np.float32) for k in z[1:]]
-        s.w[-1] *= 0.1
-        s.rest()
-
-    def rest(s):
-        s.m = [np.zeros_like(p) for p in s.w + s.b]
-        s.v = [np.zeros_like(p) for p in s.w + s.b]
-        s.k = 0
-
-    def copy(s):
-        return pickle.loads(pickle.dumps(s))
-
-    def go(s, X):
-        s.a = [np.clip((X - s.mu) / s.sd, -4, 4)]
-        for i in range(len(s.w)):
-            z = s.a[-1] @ s.w[i] + s.b[i]
-            s.a.append(np.tanh(z) if i < len(s.w) - 1 else z)
-        return s.a[-1][:, 0]
-
-    def back(s, d, lr, l2=1e-5):
-        d = d[:, None].astype(np.float32)
-        gw, gb = [0] * len(s.w), [0] * len(s.w)
-        for l in reversed(range(len(s.w))):
-            gw[l] = s.a[l].T @ d + l2 * s.w[l]
-            gb[l] = d.sum(0)
-            d = (d @ s.w[l].T) * (1 - s.a[l] ** 2) if l else d
-        g = gw + gb
-        n = np.sqrt(sum(float((q * q).sum()) for q in g))
-        c = min(1, 0.5 / (n + 1e-9))
-        s.k += 1
-        for p, q, m, v in zip(s.w + s.b, g, s.m, s.v):
-            q = q * c
-            m *= 0.9
-            m += 0.1 * q
-            v *= 0.999
-            v += 0.001 * q * q
-            p -= (lr * (m / (1 - 0.9**s.k)) / (np.sqrt(v / (1 - 0.999**s.k)) + 1e-8)).astype(np.float32)
-
-    def save(s, f):
-        L = lambda q: ' '.join(f'{u:.6g}' for u in q)
-        with open(f, 'w') as o:
-            o.write(f'1\n{len(s.w)}\n{L(s.mu)}\n{L(s.sd)}\n')
-            for w, b in zip(s.w, s.b):
-                o.write(f'{len(w)}\n' + ''.join(L(q) + '\n' for q in w) + L(b) + '\n')
-
-
-def wide(net):
-    """以前的大脑没有“猜对手”那 8 个数：补上，起初不起作用，靠练习慢慢用起来"""
-    if len(net.mu) == S + F:
-        return net
-    q = net.copy()
-
-    def add(at, n, mu, sd):
-        q.mu = np.insert(q.mu, [at] * n, mu).astype(np.float32)
-        q.sd = np.insert(q.sd, [at] * n, sd).astype(np.float32)
-        q.w[0] = np.insert(q.w[0], [at] * n, 0, axis=0).astype(np.float32)
-
-    if len(q.mu) == S - GUESS + 38:
-        add(S - GUESS, GUESS, 1.0, 1.0)
-    if len(q.mu) == S + 38:
-        add(S + 38, MATCH, 0.4, 0.35)  # 够得着多少敌人、补上多少缺口、会被多少火力打到
-    assert len(q.mu) == S + F
-    q.rest()
-    return q
-
-
-class Pile:
-    """一堆选择题，摊平存放"""
-
-    def __init__(s, C, w=None):
-        s.n = np.array([len(c[4]) for c in C])
-        s.at = np.r_[0, np.cumsum(s.n)]
-        s.x = np.array([c[3] for c in C], np.int16)
-        s.f = np.vstack([c[4] for c in C])
-        s.y = np.array([c[1] for c in C])
-        s.p = np.array([c[2] for c in C], np.float32)
-        s.w = np.ones(len(C), np.float32) if w is None else np.asarray(w, np.float32)
-
-    def batch(s, i):
-        n = s.n[i]
-        st = np.r_[0, np.cumsum(n)[:-1]]
-        o = np.repeat(np.arange(len(i)), n)
-        j = np.arange(n.sum()) - st[o] + s.at[i][o]
-        return np.hstack([s.x[i][o], s.f[j]]).astype(np.float32) / 100, o, st, st + s.y[i]
-
-
-def soft(q, o, st):
-    top = np.maximum.reduceat(q, st)
-    e = np.exp(q - top[o])
-    return e / np.add.reduceat(e, st)[o]
-
-
-def scale(net, D):
-    i = np.random.default_rng(0).choice(len(D.n), min(8000, len(D.n)), replace=False)
-    X = D.batch(i)[0]
-    net.mu = X.mean(0)
-    net.sd = X.std(0) + 2e-2
-
-
-def odds(net, D, step=2000):
-    """每道题里被选中那项的概率，和整题的分布"""
-    r = []
-    for k in range(0, len(D.n), step):
-        i = np.arange(k, min(k + step, len(D.n)))
-        X, o, st, y = D.batch(i)
-        r.append(soft(net.go(X), o, st)[y])
-    return np.concatenate(r)
-
-
 def imitate(net, D, G, epochs=40):
     r = np.random.default_rng(3)
     gs = np.unique(G)
@@ -341,120 +171,6 @@ def imitate(net, D, G, epochs=40):
         f'  模仿：{len(tr)} 次选择（平均 {D.n.mean():.0f} 选 1），没见过的局里猜中老师 {100 * best[1]:.0f}%，前三猜中 {100 * best[2]:.0f}%；瞎猜 {100 * (1 / D.n).mean():.0f}%'
     )
     return n
-
-
-# ---------- 裁判 ----------
-def books(a, b):
-    return np.hstack([a[:, H : H + OWN], a[:, -2:], b[:, H : H + OWN], b[:, -2:], a[:, [H + 13, H + 22, H + 25, H + 26]]])
-
-
-def end(g, both):
-    w = [
-        both[t][-1, -1] * 1000 + sum(500 * (np.exp(both[t][-1, H + q]) - 1) for q in (9, 10, 11)) + 60 * both[t][-1, -2]
-        for t in (0, 1)
-    ]
-    lead = 0.15 * np.tanh(np.log((w[0] + 1000) / (w[1] + 1000)))
-    return [
-        (0.4 + (lead if t == 0 else -lead)) if g['result'] == 'draw' else float((g['result'] == 'win') == (g['side'] == t))
-        for t in (0, 1)
-    ]
-
-
-def games_of(data):
-    r = []
-    for n, (g, X, C, _) in enumerate(data):
-        if g.get('result') is None or not len(X[0]) or not len(X[1]):
-            continue
-        T = [{int(x): i for i, x in enumerate(q[:, 0])} for q in X]
-        ts = np.array(sorted(set(T[0]) & set(T[1])))
-        if len(ts) >= 3:
-            both = [X[t][[T[t][x] for x in ts]] for t in (0, 1)]
-            r.append((n, ts, both, end(g, both)))
-    return r
-
-
-def judge(data):
-    gs = games_of(data)
-    X = np.vstack([books(b[t], b[1 - t]) for _, _, b, _ in gs for t in (0, 1)]).astype(np.float32)
-    Y = np.concatenate([np.full(len(ts), e[t]) for _, ts, _, e in gs for t in (0, 1)]).astype(np.float32)
-    G = np.concatenate([np.full(len(ts), n) for n, ts, _, _ in gs for t in (0, 1)])
-    net = Net(X.shape[1], [48], 1)
-    net.mu = X.mean(0)
-    net.sd = X.std(0) + 1e-3
-    r = np.random.default_rng(5)
-    val = np.isin(G, r.choice(np.unique(G), max(1, len(gs) // 6), replace=False))
-    tr, va = np.where(~val)[0], np.where(val)[0]
-    best = (9, None)
-    last = 0
-    for ep in range(25):
-        r.shuffle(tr)
-        for k in range(0, len(tr), 512):
-            i = tr[k : k + 512]
-            z = net.go(X[i])
-            net.back((1 / (1 + np.exp(-z)) - Y[i]) / len(i), 0.002)
-        z = net.go(X[va])
-        l = float(np.mean(np.log1p(np.exp(-np.abs(z))) + np.maximum(z, 0) - Y[va] * z))
-        if l < best[0] - 2e-4:
-            best = (l, net.copy())
-            last = ep
-        elif ep - last > 3:
-            break
-    y = Y[va].mean()
-    say(f'  裁判：误差 {best[0]:.3f}（瞎猜 {-(y * np.log(y) + (1 - y) * np.log(1 - y)):.3f}）')
-    return best[1]
-
-
-def gains(data, ref, mine, lam=0.9):
-    """每次选择之后局面变好多少：近的多算、远的少算，最后接上真实胜负"""
-    C, V, G, W = [], [], [], []
-    for n, ts, both, e in games_of(data):
-        g, _, ch, _ = data[n]
-        for t in (0, 1):
-            if not its(g['who'][t], mine) or not ch[t]:
-                continue
-            v = np.r_[1 / (1 + np.exp(-ref.go(books(both[t], both[1 - t]).astype(np.float32)))), e[t]]
-            d = np.diff(v)
-            a = np.zeros(len(d) + 1)
-            for k in reversed(range(len(d))):
-                a[k] = d[k] + lam * a[k + 1]
-            did = {row: min(v / cost, 6) - (dead >= 0) for row, ty, cost, _, dead, v in g['deeds'][t] if cost > 0}
-            for q, c in enumerate(ch[t]):
-                if c[2] > 0:
-                    C.append(c)
-                    V.append(np.interp(c[0], ts, a[:-1]))
-                    G.append(n)
-                    W.append(did.get(q, np.nan) if fights(c[4][c[1]]) else np.nan)
-    return C, np.array(V, np.float32), np.array(G), np.array(W, np.float32)
-
-
-def fights(f):
-    return f[23] > 0 or f[24] > 0 or f[14] > 0 or f[15] > 0
-
-
-def credit(C, W, G):
-    """这个单位比“同样局势下一般的单位”多打掉多少：先学会每种局势的平均数，再看差多少。不打仗的东西不记这项分"""
-    i = np.where(~np.isnan(W))[0]
-    X = np.array([C[k][3] for k in i], np.float32) / 100
-    y = W[i]
-    m, sd = y.mean(), y.std() + 1e-6
-    net = Net(S, [32], 2)
-    net.mu = X.mean(0)
-    net.sd = X.std(0) + 2e-2
-    rr = np.random.default_rng(4)
-    a = np.zeros(len(W), np.float32)
-    fold = G[i] % 2
-    for h in (0, 1):  # 用另一半对局算平均数，免得自己给自己打分
-        q = net.copy()
-        tr = np.where(fold != h)[0]
-        for ep in range(8):
-            rr.shuffle(tr)
-            for k in range(0, len(tr), 512):
-                j = tr[k : k + 512]
-                q.back((q.go(X[j]) - (y[j] - m) / sd) / len(j), 0.002)
-        z = np.where(fold == h)[0]
-        a[i[z]] = (y[z] - m) / sd - q.go(X[z])
-    say(f'  战绩：{len(i)} 个单位对上了账，平均每花 1 块打掉 {np.mean([w for w in y]) + 0:.2f}（已减去阵亡）')
-    return np.clip(a, -3, 3)
 
 
 def practise(net, old, D, adv, unit, lr, epochs=8):
@@ -586,17 +302,10 @@ def turn():
     return f'{a}:0:{t}+{b}:{t}:9999'
 
 
-TRY = ':1.5'  # 带这个尾巴的是她自己在试新买法，要拿来学；陪练的偏好没有这个尾巴
-
-
 def dare():
     """练习时偶尔让她前几分钟多试一类兵，轻轻推一下，不强迫；考试和正式对局没有"""
     t = R.randrange(60, 301, 30)
     return f"@{R.choice(MANIA + ['aa', 'eco'])}:{t}:{t + R.randrange(120, 301, 30)}{TRY}"
-
-
-def its(w, mine):
-    return w == mine or w.startswith(mine + '@') and w.endswith(TRY)
 
 
 def turns(data, mine):
@@ -663,11 +372,7 @@ if __name__ == '__main__':
     os.environ['RW_BUILD'] = frozen
     import arena
 
-    NAMES = [
-        m
-        for m in sorted(os.listdir(arena.MAPS))
-        if m.startswith('[p2]') and m.endswith('.tmx') and any(q in m for q in A.maps.split(','))
-    ]
+    NAMES = arena.names(A.maps)
     seed = 30001
     try:
         f0 = OUT + '/大脑0'

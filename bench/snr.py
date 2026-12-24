@@ -15,13 +15,13 @@ def main():
     keep = sys.argv[6] if len(sys.argv) > 6 else ''
     argv = sys.argv[:1]
     sys.argv = argv
-    import school, arena, torch
+    import referee, school, arena, torch
 
-    school.say = print
+    referee.say = print
     arena.crew.start(7)
     more = [f'-Drwbrain.micro.{t}={hands}' for t in (0, 1)]
     R = random.Random(77)
-    N = grand.names()
+    N = arena.names()
     J = []
     t = time.time()
     if keep and os.path.exists(keep):
@@ -46,13 +46,13 @@ def main():
             pickle.dump(D, open(keep, 'wb'))
     print(f'{len(D)} 局，{time.time() - t:.0f} 秒，出错 {sum(bool(g["error"]) for g, *_ in D)}', flush=True)
     data = [(g, X, [[(*c, w) for c, w in zip(C[s], W[s])] for s in (0, 1)], '') for g, X, C, W in D if not g['error']]
-    ref = school.judge(data)
+    ref = referee.judge(data)
     # 多早就看得出胜负
     H = {m: [] for m in (1, 2, 3, 4, 6, 8, 10, 12)}
-    for _, ts, both, e in school.games_of(data):
+    for _, ts, both, e in referee.games_of(data):
         if e[0] not in (0.0, 1.0):
             continue
-        v = 1 / (1 + np.exp(-ref.go(school.books(both[0], both[1]).astype(np.float32))))
+        v = 1 / (1 + np.exp(-ref.go(referee.books(both[0], both[1]).astype(np.float32))))
         for m in H:
             if ts[-1] >= m * 60:
                 H[m].append((np.interp(m * 60, ts, v) > 0.5) == (e[0] == 1))
@@ -91,9 +91,9 @@ def main():
     mine = os.path.basename(f)
     z = lambda a: (a - a.mean()) / (a.std() + 1e-6)
     for lam in (0.9, 0.6, 1.0):
-        C, V, G, U = school.gains(data, ref, mine, lam)
+        C, V, G, U = referee.gains(data, ref, mine, lam)
         if lam == 0.9:
-            cr = school.credit(C, U, G)
+            cr = referee.credit(C, U, G)
             print(f'{len(C)} 次选择')
             cl = np.clip(z(V), -3, 3)
             v = V
@@ -109,7 +109,7 @@ def main():
         for name, A in T.items():
             c, full = grads(C, A, G)
             print(f'{name}：两半方向相似 {c:.3f}，整批可靠度约 {full:.2f}', flush=True)
-    C, V, G, U = school.gains(data, ref, mine)
+    C, V, G, U = referee.gains(data, ref, mine)
     r = np.random.default_rng(3)
     c, full = grads(C, r.permutation(np.clip(z(V), -3, 3)), G)
     print(f'对照（分数打乱）：{c:.3f}')

@@ -7,7 +7,7 @@ import sys, os, re, collections, argparse, tempfile, shutil
 sys.dont_write_bytecode = True
 os.nice(5)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import arena, grand
+import arena
 from concurrent.futures import ThreadPoolExecutor
 
 
@@ -44,7 +44,7 @@ def go(j):
 
 
 with ThreadPoolExecutor(int(os.environ.get('JOBS', 6))) as ex:
-    R = list(ex.map(go, [(m, s, side) for s in range(S, S + K) for m in grand.names() for side in (0, 1)]))
+    R = list(ex.map(go, [(m, s, side) for s in range(S, S + K) for m in arena.names() for side in (0, 1)]))
 c = collections.Counter(r[0] for r in R)
 w, l = c['win'], c['loss']
 lo, hi = arena.wilson(w, max(1, w + l))

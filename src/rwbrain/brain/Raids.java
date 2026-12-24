@@ -23,13 +23,13 @@ final class Raids {
     }
 
     boolean atDen(y u) {
-        float[] d = b.macro.den;
+        float[] d = b.macro.rules.den;
         return d != null && Game.d2(u.eo, u.ep, d[0], d[1]) < 260 * 260;
     }
 
     void step(int tick) {
         Eyes e = b.eyes;
-        if (b.g.raid <= 0.02f && b.macro.den == null && parties.isEmpty() || e.home == null) return;
+        if (b.g.raid <= 0.02f && b.macro.rules.den == null && parties.isEmpty() || e.home == null) return;
         Map<Long, y> live = new LinkedHashMap<Long, y>();
         for (y u : e.army) live.put(u.eh, u);
         float out = 0;

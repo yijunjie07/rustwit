@@ -11,6 +11,8 @@ import numpy as np
 P = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, P + '/bench')
 sys.dont_write_bytecode = True
+import arena, nets, records, referee
+
 T, MOST, S, A = 30, 96, 44, 41
 
 
@@ -120,7 +122,6 @@ def parts(w):
 
 def play(j):
     """who：两边的大脑文件，可带 @偏好；'' 是原版。返回两边的 (选择, 战场)，和 school 的裁判数据"""
-    import arena, school
 
     m, seed, side, who, level, guess, more = j
     van = '' in who
@@ -143,10 +144,10 @@ def play(j):
     g = arena.play((m, seed, side, level, a))
     d = g['dir']
     o = open(d + '/out.txt', errors='replace').read()
-    X = [school.rows(f'{d}/log/team{t}.rows.csv') for t in (0, 1)]
-    C = [school.choices(f'{d}/log/team{t}.buys') for t in (0, 1)]
+    X = [records.rows(f'{d}/log/team{t}.rows.csv') for t in (0, 1)]
+    C = [records.choices(f'{d}/log/team{t}.buys') for t in (0, 1)]
     W = [fields(f'{d}/log/team{t}.fields', len(C[t])) for t in (0, 1)]
-    g['deeds'] = school.deeds(d + '/log', C)
+    g['deeds'] = records.deeds(d + '/log', C)
     g['pace'] = [l for l in o.split('\n') if l.startswith('MIND')]
     if g['error']:
         print('!! 出错', m, seed, o[max(0, o.find('BRAIN ERROR')) :][:400], flush=True)
@@ -155,24 +156,12 @@ def play(j):
     return g, X, C, W
 
 
-def names():
-    import arena
-
-    return [
-        m
-        for m in sorted(os.listdir(arena.MAPS))
-        if m.startswith('[p2]')
-        and m.endswith('.tmx')
-        and any(q in m for q in 'Beach,Big Is,Dire,Fire,Hills,Ice,Lake,Small,Two'.split(','))
-    ]
-
-
 def collect(brain, guess, out, n):
     import school
 
     os.makedirs(out, exist_ok=True)
     R = random.Random(5)
-    N = names()
+    N = arena.names()
     brain, guess = os.path.abspath(brain), os.path.abspath(guess)
     J = []
     for k in range(n):
@@ -231,11 +220,11 @@ def tensors(ch, W, dev):
 
 
 def copy(data, teacher, out, d, layers, epochs, lr=1e-3):
-    import torch, torch.nn.functional as F, school
+    import torch
 
     dev = 'mps' if torch.backends.mps.is_available() else 'cpu'
-    sys.modules['__main__'].Net = school.Net
-    net = school.wide(pickle.load(open(teacher, 'rb'))[0])
+    sys.modules['__main__'].Net = nets.Net
+    net = nets.wide(pickle.load(open(teacher, 'rb'))[0])
     C, W, G = [], [], []
     games = 0
     for f in sorted(glob.glob(data + '/*.pkl')):
@@ -245,10 +234,10 @@ def copy(data, teacher, out, d, layers, epochs, lr=1e-3):
                 C += ch[t]
                 W += w[t]
                 G += [games] * len(ch[t])
-    pile = school.Pile(C)
+    pile = nets.Pile(C)
     probs = np.concatenate(
         [
-            school.soft(net.go(X), o, st)
+            nets.soft(net.go(X), o, st)
             for X, o, st, _ in (pile.batch(np.arange(k, min(k + 2000, len(C)))) for k in range(0, len(C), 2000))
         ]
     )
@@ -346,62 +335,12 @@ def many(jobs):
         return list(ex.map(play, jobs))
 
 
-def exam(f, rival, foe, guess, more, seeds, say):
-    """和第七期打，再打 5 种偏科的对手；每张图同一个种子，看花法有没有跟着对手变"""
-    import school, collections, arena
-
-    J = [('对手', m, s, side, [f, rival] if side == 0 else [rival, f]) for s in seeds for m in names() for side in (0, 1)]
-    W = {m: m + ':0:9999' for m in ('air', 'sea', 'wall', 'hover', 'swarm')}
-    W['运气'] = 'air:0:9999:2.9'
-    J += [
-        ('招' + w, m, s, s % 2, [f, foe + FOUND[w]] if s % 2 == 0 else [foe + FOUND[w], f])
-        for s in seeds
-        for m in names()
-        for w in FOUND
-    ]
-    J += [
-        (w, m, s, s % 2, [f, foe + '@' + W[w]] if s % 2 == 0 else [foe + '@' + W[w], f])
-        for s in seeds[:1]
-        for m in names()
-        for w in W
-    ]
-    r = many([(m, s, side, who, 0, guess, more) for _, m, s, side, who in J])
-    V, P, top = collections.defaultdict(list), collections.defaultdict(dict), []
-    for (w, m, s, side, _), (g, *_) in zip(J, r):
-        V[w].append({'win': 1, 'loss': 0}.get(g.get('result'), 0.5))
-        q = {}
-        for _, ty, cost, born, *_ in g['deeds'][side]:
-            q[ty] = q.get(ty, 0) + cost
-            if 120 <= born < 600:
-                P[w][ty] = P[w].get(ty, 0) + cost
-        if q:
-            top.append(max(q, key=q.get))
-    far = lambda a, b: (
-        50 * sum(abs(a.get(k, 0) / max(1, sum(a.values())) - b.get(k, 0) / max(1, sum(b.values()))) for k in {*a, *b})
-    )
-    T = [w for w in W if w != '运气']
-    d = [far(P[a], P[b]) for i, a in enumerate(T) for b in T[:i]]
-    main = collections.Counter(top).most_common(3)
-    x = [g.get('result') for (w, *_), (g, *_) in zip(J, r) if w == '对手']
-    v, u = np.mean(V['对手']), np.mean([np.mean(V[w]) for w in T])
-    say(
-        f"  考试 对第七期 {x.count('win')}胜{x.count('loss')}负{x.count('draw')}平；对偏科的 "
-        + ' '.join(f'{w} {100 * np.mean(V[w]):.0f}%' for w in T)
-        + "；对我的招 "
-        + " ".join("%s %.0f%%" % (w, 100 * np.mean(V["招" + w])) for w in FOUND)
-        + f"；花法差别 {np.mean(d):.0f}%（运气 {far(P['air'], P['运气']):.0f}%）；主力 "
-        + ' '.join(f'{k}×{n}' for k, n in main)
-        + f"/{len(top)}；出错 {sum(bool(g['error']) for g, *_ in r)}"
-    )
-    return float(v), float(u)
-
-
 def test(f, tag, start, rival, guess, more, say):
     """每次都是同一套考题，双方随机度都是 0.3：对第七期、对起点、对原版 1.8 倍；再量花法会不会跟着对手变（偏科对手只在这里当尺子，不拿来练）"""
     import collections
 
     quick = os.environ.get('RW_SMOKE')
-    N = names()[:2] if quick else names()
+    N = arena.names()[:2] if quick else arena.names()
     S = [91000, 91001] if quick else list(range(91000, 91004))
     me = f + '~0.3'
     two = lambda side, a, b: [a, b] if side == 0 else [b, a]
@@ -441,7 +380,7 @@ def test(f, tag, start, rival, guess, more, say):
 def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, decay=0.9995):
     """自己打，自己练（干净信号）：只看输赢；对手只有她自己的旧版和原版 AI，不加任何人写的偏好或招数。
     每轮先量“两半对局算出的方向像不像”，再小步改；另存一份慢慢跟上的平均版本拿去考试。断了用同一条命令接着练"""
-    import torch, school, arena
+    import torch
 
     os.nice(8)
     os.makedirs(out, exist_ok=True)
@@ -449,7 +388,7 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, de
     dev = 'mps' if torch.backends.mps.is_available() else 'cpu'
     L = open(out + '/过程.txt', 'a')
     say = lambda *x: (print(*x, flush=True), print(*x, file=L, flush=True))
-    school.say = lambda *x: say(*x)
+    referee.say = lambda *x: say(*x)
     arena.crew.start(jobs)
     more = [f'-Drwbrain.micro.{t}={hands}' for t in (0, 1)]
     raw = lambda r: f'{out}/脑{r:03d}.mind'
@@ -469,7 +408,7 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, de
         cur = raw(by)
         frozen = [raw(k) for k in range(max(0, by - 12), by)] + [start, rival]
         J = []
-        N = names()
+        N = arena.names()
         t0 = time.time()
         for k in range(n):
             kind = R.choices('自旧原', [0.4, 0.4, 0.2])[0]
@@ -513,9 +452,9 @@ def learn(out, start, rival, guess, hands, rounds, n, lr, curious, lam, jobs, de
         past = (past + [(g, X, [[], []], '') for g, X, _, _ in data])[-2500:]
         pickle.dump(past, open(out + '/裁判.tmp', 'wb'))
         os.replace(out + '/裁判.tmp', out + '/裁判.pkl')
-        ref = school.judge(past)
+        ref = referee.judge(past)
         mine = os.path.basename(cur)
-        C, V, G, _ = school.gains(data, ref, mine, lam)
+        C, V, G, _ = referee.gains(data, ref, mine, lam)
         W = [c[5] for c in C]
         A = np.clip((V - V.mean()) / (V.std() + 1e-6), -3, 3)
         A = torch.from_numpy(((A - A.mean()) / A.std()).astype('f4')).to(dev)
