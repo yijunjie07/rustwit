@@ -28,7 +28,9 @@ def scaled(w, heat):
 def play(j):
     """sides：每边 (买兵的大脑, 性子或 None)；learn：哪几边的选择要拿来学；都不学就是考试，只留成绩、造什么、怎么走"""
     m, seed, sides, heat, learn, *more = j
-    a = argparse.Namespace(work=tempfile.mkdtemp(prefix='rwf-', dir='/tmp'), min=25, plan='', versus='')
+    plan = [q[2] if len(q) > 2 else '' for q in sides]  # 第三项（可以没有）：手写部分的数字，例如 wing=1200
+    sides = [q[:2] for q in sides]
+    a = argparse.Namespace(work=tempfile.mkdtemp(prefix='rwf-', dir='/tmp'), min=25, plan=plan[0], versus=plan[1])
     x = ['-Drwbrain.rows=true', '-Drwbrain.early=4', f'-Drwbrain.guess={general.GUESS}', '-Drwbrain.hold=8']
     if any(learn):
         x.append('-Drwbrain.fields=true')
