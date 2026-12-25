@@ -41,6 +41,33 @@ ARMY = False  # 双方用学出来的指挥
 COLS = list(range(13))  # 看家底的哪几项；有指挥的性子时再加上“知道敌人几个矿”“多久没去敌人老家”
 
 
+def march(f):
+    """部队怎么走：开局、中期、后期各 14 项，加上第一次过半场是第几分钟。都从她自己下的命令里数，只用来比像不像"""
+    r, q = general.orders(f), []
+    if not r:
+        return None
+    sec = np.array([c[0] for c in r])
+    X = np.array([c[3] for c in r]) / 100.0
+    Y = np.array([c[4][c[1]] for c in r]) / 100.0
+    old = np.zeros(14)
+    for a, b in ((0, 240), (240, 600), (600, 1e9)):
+        i = (sec >= a) & (sec < b)
+        if i.any():  # 这一段没下过令（局太短）就沿用上一段
+            x, k = X[i], Y[i, :11].mean(0)
+            goal = [k[0], k[1] + k[2], k[3], k[4] + k[5] + k[6], k[7], k[8], k[9], k[10], Y[i, 11].mean()]
+            old = np.r_[
+                np.array(goal) * 10,
+                x[:, 31].mean() * 5,
+                np.quantile(x[:, 31], 0.1) * 5,
+                x[:, 29].mean() * 5,
+                x[:, 46].mean() * 5,
+                x[:, 33].mean() * 2,
+            ]
+        q.append(old)
+    out = sec[X[:, 28] > 0.5]
+    return [round(float(v), 2) for v in np.r_[np.concatenate(q), min(out.min() / 60 if len(out) else 15, 15)]]
+
+
 def one(j, keep=False):
     """whim：买兵的性子 3x41，后面可以接指挥的性子 3x38"""
     m, seed, whim, side = j
@@ -61,6 +88,7 @@ def one(j, keep=False):
     if keep:
         return g, g['dir']
     X = [records.rows(f'{g["dir"]}/log/team{t}.rows.csv') for t in (0, 1)]
+    go = [march(f'{g["dir"]}/log/team{t}.orders') for t in (0, 1)] if ARMY else [None, None]
     shutil.rmtree(a.work, ignore_errors=True)
     s = side or 0
 
@@ -74,6 +102,8 @@ def one(j, keep=False):
         minutes=g.get('minutes', 0),
         me=style(X[s]),
         foe=style(X[1 - s]),
+        go=go[s],
+        went=go[1 - s],
     )
 
 
@@ -96,23 +126,44 @@ def stage(out, name, who, W, seeds, jobs):
 
 
 def table(R, who):
-    """每个性子：得分、误差、和原来的运营差多远（以原来自己的波动为 1）"""
-    foe = {}
-    for r in R:
-        foe.setdefault((r['key'][1], r['key'][3]), []).append(r['foe'])
-    foe = {k: (np.mean(v, 0), np.std(v, 0)) for k, v in foe.items()}
-    sd = np.sqrt(np.mean([s**2 for _, s in foe.values()], 0)) + 0.15
-    T = {}
-    for w in who:
-        q = [r for r in R if r['key'][0] == w]
-        v = np.array([r['score'] for r in q])
+    """每个性子：得分、误差、和原来的她差多远（以原来自己的波动为 1）。两半：造什么（me/foe），部队怎么走（go/went）"""
+
+    def apart(mine, other):
+        base = {}
+        for r in R:
+            if r.get(other):
+                base.setdefault((r['key'][1], r['key'][3]), []).append(r[other])
+        base = {k: (np.mean(v, 0), np.std(v, 0)) for k, v in base.items()}
+        if not base:
+            return {}
+        sd = np.sqrt(np.mean([s**2 for _, s in base.values()], 0)) + 0.15
         # 对手坐在另一个出生点，所以和“同一出生点上没有性子的她”比
-        z = np.mean([(np.array(r['me']) - foe[r['key'][1], 1 - r['key'][3]][0]) / sd for r in q], 0)
+        z = {}
+        for r in R:
+            if r.get(mine):
+                z.setdefault(r['key'][0], []).append((np.array(r[mine]) - base[r['key'][1], 1 - r['key'][3]][0]) / sd)
+        return {w: np.mean(v, 0) for w, v in z.items()}
+
+    made, went, T = apart('me', 'foe'), apart('go', 'went'), {}
+    score = {}
+    for r in R:
+        score.setdefault(r['key'][0], []).append(r['score'])
+    for w in who:
+        v, z = np.array(score[w]), made[w]
+        if w in went:
+            z = np.r_[z, went[w]]
         T[w] = v.mean(), 1.96 * v.std() / len(v) ** 0.5, float(np.sqrt((z**2).mean())), z, len(v)
     return T
 
 
 NAMES = '钱 一级矿 二级矿 三级矿 工程兵 陆军厂 空军厂 船厂 能造重坦 陆军 空军 船 炮塔 找到的敌矿 没去敌家多久'.split()
+GO = '回家 去自己的矿 打敌矿 打敌老家 打敌工人 打敌军 会合 不动 进攻 离敌家多远 最近到过敌家多远 绕侧面 几队 每队多大'.split()
+
+
+def halves(z):
+    """造什么差多远，怎么走差多远"""
+    n = 3 * len(COLS)
+    return [float(np.sqrt((q**2).mean())) if len(q) else 0.0 for q in (z[:n], z[n:])]
 
 
 def niches(T, who, n, rounds=50):
@@ -139,8 +190,9 @@ def pick(T, who, n, each, floor):
 
 
 def tell(z, n=5):
-    i = np.argsort(-np.abs(z))[:n]
-    return '，'.join(f'{LOOK[k // len(COLS)] // 60} 分{NAMES[k % len(COLS)]}{z[k]:+.1f}' for k in i)
+    L = [f'{t // 60} 分{NAMES[c]}' for t in LOOK for c in range(len(COLS))]
+    L += [f'{t}{g}' for t in ('开局', '中期', '后期') for g in GO] + ['第一次过半场']
+    return '，'.join(f'{L[k]}{z[k]:+.1f}' for k in np.argsort(-np.abs(z))[:n])
 
 
 def main():
@@ -184,6 +236,11 @@ def main():
     say = lambda *x: (print(*x, flush=True), print(*x, file=L, flush=True))
     t0, who = time.time(), list(range(len(W)))
     R = stage(a.out, '海选', who, W, [70000 + 5000 * ARMY], a.jobs)
+    if ARMY:  # 开打以后才加上“怎么走”：前面没记到的，换新题补一遍，顺便多一次考试
+        seen = {r['key'][0] for r in R if r.get('go')}
+        lack = sorted(set(who) - seen)
+        if lack:
+            R = R + stage(a.out, '海选补', lack, W, [74000], a.jobs)
     T = table(R, who)
     say(f'海选 {len(R)} 局，{time.time() - t0:.0f} 秒。对手是没有性子的她自己，50% = 一样强')
     for s in SIZES:
@@ -209,7 +266,9 @@ def main():
     say(f'决赛 {len(R3)} 局（新题），{len(last)} 个，另有 {len(ctrl)} 个对照：纯运气差 {same:.2f}')
     for w in sorted(last, key=lambda w: -T3[w][0]):
         s, e, d, zz, n = T3[w]
-        say(f'  第 {w} 号（{size[w]}）：{100 * s:.0f}% ±{100 * e:.0f}（{n} 局），差多远 {d:.2f}；{tell(zz)}')
+        say(
+            f'  第 {w} 号（{size[w]}）：{100 * s:.0f}% ±{100 * e:.0f}（{n} 局），差多远 {d:.2f}（造什么 {halves(zz)[0]:.2f}，怎么走 {halves(zz)[1]:.2f}）；{tell(zz, 7)}'
+        )
     M = np.array([[((T3[p][3] - T3[q][3]) ** 2).mean() ** 0.5 for q in last] for p in last])
     np.savez(a.out + '/决赛.npz', who=last, score=[T3[w][0] for w in last], z=[T3[w][3] for w in last], apart=M)
 
