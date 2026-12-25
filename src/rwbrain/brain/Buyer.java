@@ -346,8 +346,8 @@ final class Buyer {
                 : mania.equals("guns")  ? i.range > 250 && i.combat
                                         : mania.equals("swarm") && i.combat && !i.flies && i.cost <= 450;
     }
-    private static final boolean SYNC = Boolean.getBoolean("rwbrain.sync") && !Boolean.getBoolean("rwbrain.async");
-    private static final java.util.concurrent.ExecutorService POOL =
+    static final boolean SYNC = Boolean.getBoolean("rwbrain.sync") && !Boolean.getBoolean("rwbrain.async");
+    static final java.util.concurrent.ExecutorService POOL =
             java.util.concurrent.Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
                 public Thread newThread(Runnable r) {
                     Thread t = new Thread(r, "rw-brain thinking");

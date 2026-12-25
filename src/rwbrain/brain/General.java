@@ -511,7 +511,7 @@ final class General {
         if (b.eyes.home == null) return;
         meet(tick);
         gather();
-        if (tick >= think && !squads.isEmpty()) {
+        if (answered(tick) && tick >= think && !squads.isEmpty()) {
             think = tick + (int) b.g.ask;
             Squad s = null;
             for (Squad q : squads)
@@ -547,6 +547,19 @@ final class General {
         facts(s, all, tick);
         if (b.plan != null || urge != null && urge[0].length > C || other != null && other[0].length > C) more(s, all, tick);
         float[][] field = mind != null || Boolean.getBoolean("rwbrain.rows") ? world.look(tick) : null;
+        if (leads && !teach && mind != null && !Buyer.SYNC) { // in a real game it thinks beside the game, never in its way
+            asked++;
+            final Squad who = s;
+            final List<Option> l = all;
+            final float[] x1 = x;
+            final float[][] w = field;
+            final int t = tick;
+            asking = who;
+            thinking = Buyer.POOL.submit(new java.util.concurrent.Callable<Option>() {
+                public Option call() { return choose(x1, l, w, t, who.role); }
+            });
+            return;
+        }
         Option told = teach || !leads ? wanted(s, all) : null, own = leads ? choose(x, all, field, tick, s.role) : told;
         spent += System.nanoTime() - t0;
         asked++;
@@ -557,14 +570,35 @@ final class General {
                 row(s, tick, x, all, told, -1, field);
         } else
             row(s, tick, x, all, own, own.p, field);
-        if (own != null) {
-            if (!own.same(s.goal)) {
-                s.since = tick;
-                if (leads) say(s, own, tick);
-            }
-            s.goal = own;
-        }
+        if (own != null) follow(s, own, tick);
         s.there = arrived(s);
+    }
+    private java.util.concurrent.Future<Option> thinking;
+    private Squad asking;
+    /** The answer to a question asked a moment ago. False while it is still being thought about. */
+    private boolean answered(int tick) {
+        if (thinking == null) return true;
+        if (!thinking.isDone()) return false;
+        try {
+            Option o = thinking.get();
+            if (squads.contains(asking) && (o.squad == null || squads.contains(o.squad) || pals.containsValue(o.squad))) {
+                follow(asking, o, tick);
+                asking.there = arrived(asking);
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        } finally {
+            thinking = null;
+            asking = null;
+        }
+        return true;
+    }
+    private void follow(Squad s, Option own, int tick) {
+        if (!own.same(s.goal)) {
+            s.since = tick;
+            if (leads) say(s, own, tick);
+        }
+        s.goal = own;
     }
     private int spoke = -9999;
     private String told = "";
