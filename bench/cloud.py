@@ -1,8 +1,8 @@
 """超算互联网（SCNet）帮忙打局：昆山从头打，西南从尾打，碰头就停；每打完一局就传回来。
 用法：在脚本里 cloud.start(上限核时)，之后 arena.play 的对局都送到超算上。密钥只从 AK_SK_*.xlsx 里读，不存、不显示。"""
 
-import atexit, glob, gzip, hashlib, hmac, io, json, os, re, subprocess, tarfile, threading, time, zipfile
-import urllib.error, urllib.parse, urllib.request
+import atexit, glob, gzip, hashlib, hmac, io, json, os, re, signal, subprocess, sys, tarfile, threading, time, zipfile, zlib
+import http.client, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 import crew
@@ -11,35 +11,44 @@ P = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 JRE = P + '/crew/jre-linux.tar.gz'
 JRE_SUM = '9e15835ca3451a0089aac2c3667c009bc2743b9cb15030a14c6f5ec05f8d5aaf'
 CORES, TOGETHER = 8, 6  # 每个作业几个核、同时打几局
-PLACES = [('昆山', 'kshdtest01', 15, 'up'), ('西南', 'cdhctest', 19, 'down')]  # 区域、队列、最多几个作业、从哪头打
+PLACES = [('昆山', 'kshdtest01', 16, 'up'), ('西南', 'cdhctest', 20, 'down')]  # 区域、队列、最多几个作业、从哪头打
 SKIP = ['2*-team*', '*.sight.csv']  # 不用传回来的记录
 WEB = 'https://www.scnet.cn/ac/openapi/v2/center'
-say = print
+
+
+def say(*x):
+    """屏幕没人看了（连接断了）也接着干活"""
+    try:
+        print(*x, flush=True)
+    except OSError:
+        sys.stdout = open(os.devnull, 'w')
+
 
 WORK = r'''#!/bin/bash
-# work.sh 批次目录 同时几局 up|down
-export R=$1 O=$3 H=$(dirname "$1") W=$(mktemp -d /tmp/rw.XXXXXX); trap 'rm -rf $W' EXIT
-mkdir $W/jre $W/f; tar xzf $H/jre.tgz -C $W/jre --strip-components=1; . $R/need.sh
-tar xzf $H/$GAME -C $W; tar xzf $H/$BUILD -C $W; tar xzf $R/jobs.tgz -C $W; for x in $FILES; do cp $H/f-$x $W/f/$x; done
+# work.sh 批次目录 同时几局 up|down 第几次交
+export R=$1 O=$3 K=$1/claim-$4 H=$(dirname "$1") W=$(mktemp -d /tmp/rw.XXXXXX); trap 'rm -rf $W' EXIT
+mkdir $W/jre $W/f; tar xzmf $H/jre.tgz -C $W/jre --strip-components=1; . $R/need.sh
+tar xzmf $H/$GAME -C $W; tar xzmf $H/$BUILD -C $W; tar xzmf $R/jobs.tgz -C $W; for x in $FILES; do cp $H/f-$x $W/f/$x; done
 export N=$(ls $W/jobs | wc -l)
-next() { # 领下一局：领过的总是连着的
-  [ -e $R/stop ] && return 1
-  local k=$(ls $R/claim | wc -l)
-  while [ $k -lt $N ]; do mkdir $R/claim/$k 2>/dev/null && { [ $O = up ] && echo $k || echo $((N-1-k)); return 0; }; k=$((k+1)); done; return 1
+next() { # 领下一局：领过的总是连着的；以前打完的跳过
+  local i k=$(ls $K | wc -l)
+  while [ $k -lt $N ]; do
+    if mkdir $K/$k 2>/dev/null; then [ $O = up ] && i=$k || i=$((N-1-k)); i=$(printf %05d $i); [ -e $R/done/$i.tgz ] || { echo $i; return 0; }; fi; k=$((k+1))
+  done; return 1
 }
 loop() {
   local i d a x; while i=$(next); do
-    i=$(printf %05d $i); d=$W/run/$i; mkdir -p $d; ln -s $W/game/* $d/; a=()
+    d=$W/run/$i; mkdir -p $d; ln -s $W/game/* $d/; a=()
     while IFS= read -r x; do x=${x//'{D}'/$d}; x=${x//'{B}'/$W/build}; x=${x//'{F}'/$W/f}; a+=("$x"); done < $W/jobs/$i
     (cd $d; mkdir -p log; timeout 400 $W/jre/bin/java "${a[@]}" > out.txt 2>&1; tar czf $R/done/$i.part$$-$1 $SKIP out.txt log && mv $R/done/$i.part$$-$1 $R/done/$i.tgz)
     rm -rf $d
   done
 }
-for p in $(seq $2); do loop $p & done; wait
+for p in $(seq $2); do loop $p & done; wait; echo "用时 $SECONDS 秒"; times
 '''
 
 
-def http(m, u, h=None, d=None, form=None, t=40, raw=False):
+def web(m, u, h=None, d=None, form=None, t=40, raw=False):
     b = (
         json.dumps(d).encode()
         if d is not None
@@ -54,8 +63,8 @@ def http(m, u, h=None, d=None, form=None, t=40, raw=False):
     try:
         z = urllib.request.urlopen(q, timeout=t).read()
     except urllib.error.HTTPError as e:
-        z = e.read()
-    except OSError as e:
+        z = b'' if raw else e.read()
+    except (OSError, http.client.HTTPException) as e:
         return b'' if raw else {'code': '网络', 'msg': str(e)[:100]}
     if raw:
         return z
@@ -92,7 +101,7 @@ def login():
         t = str(int(time.time()))
         m = json.dumps({'accessKey': a, 'timestamp': t, 'user': u}, separators=(',', ':'))
         g = hmac.new(k.encode(), m.encode(), hashlib.sha256).hexdigest()
-        return http(
+        return web(
             'POST',
             'https://api.scnet.cn/api/user/v3/tokens',
             {'user': u, 'accessKey': a, 'timestamp': t, 'signature': g},
@@ -104,12 +113,12 @@ def login():
 class Place:
     def __init__(s, name, queue, most, way, user, token):
         s.name, s.queue, s.most, s.way, s.user, s.h = name, queue, most, way, user, {'token': token}
-        c = firm(lambda: http('GET', WEB, s.h))['data']
+        c = firm(lambda: web('GET', WEB, s.h))['data']
         first = lambda k: [q['url'] for q in c[k] if q.get('enable') == 'true']
         s.disk = first('efileUrls')[0] + '/openapi/v2/file/'
         s.home = c['clusterUserInfo']['homePath'] + '/rustwit'
         for u in first('hpcUrls'):
-            r = http('GET', u + '/hpc/openapi/v2/cluster', s.h)
+            r = web('GET', u + '/hpc/openapi/v2/cluster', s.h)
             if good(r):
                 s.hpc, s.boss = u + '/hpc/openapi/v2/', str(r['data'][0]['id'])
                 break
@@ -120,7 +129,7 @@ class Place:
     def ls(s, d):
         r, k = [], 0
         while True:
-            z = http('GET', f'{s.disk}list?limit=500&start={k}&order=asc&orderBy=name&path={s.q(d)}', s.h)
+            z = web('GET', f'{s.disk}list?limit=500&start={k}&order=asc&orderBy=name&path={s.q(d)}', s.h)
             if not good(z):
                 return r
             L = z['data'].get('fileList') or []
@@ -130,7 +139,11 @@ class Place:
                 return r
 
     def mkdir(s, d):
-        firm(lambda: http('POST', f'{s.disk}mkdir?path={s.q(d)}&createParents=true', s.h))
+        def go():
+            r = web('POST', f'{s.disk}mkdir?path={s.q(d)}&createParents=true', s.h)
+            return {'code': 0} if str(r.get('code')) == '911021' else r  # 本来就有
+
+        firm(go)
 
     def put(s, f, d, name):
         def go():
@@ -149,21 +162,24 @@ class Place:
         firm(go)
 
     def get(s, f):
-        return http('GET', f'{s.disk}download?path={s.q(f)}', s.h, raw=True, t=60)
+        return web('GET', f'{s.disk}download?path={s.q(f)}', s.h, raw=True, t=60)
 
     def used(s):
-        r = http('GET', f'{s.hpc}view/walltime/users/{s.user}', s.h)
+        r = web('GET', f'{s.hpc}view/walltime/users/{s.user}', s.h)
         return float(r['data']) / 3600 if good(r) else None
 
-    def submit(s, R, n):
+    def submit(s, R, n, turn):
         for _ in range(n):
             job = dict(
-                GAP_CMD_FILE=f'bash {R}/work.sh {R} {TOGETHER} {s.way}', GAP_NNODE='1', GAP_NODE_STRING='', GAP_SUBMIT_TYPE='cmd'
+                GAP_CMD_FILE=f'bash {R}/work.sh {R} {TOGETHER} {s.way} {turn}',
+                GAP_NNODE='1',
+                GAP_NODE_STRING='',
+                GAP_SUBMIT_TYPE='cmd',
             )
             job.update(GAP_JOB_NAME='rustwit', GAP_WORK_DIR=R, GAP_QUEUE=s.queue, GAP_NPROC=str(CORES), GAP_PPN='', GAP_NGPU='')
             job.update(GAP_NDCU='', GAP_WALL_TIME='00:30:00', GAP_EXCLUSIVE='', GAP_APPNAME='BASE', GAP_MULTI_SUB='')
             job.update(GAP_STD_OUT_FILE=R + '/out.%j', GAP_STD_ERR_FILE=R + '/err.%j', GAP_SCHEDULER_OPT_WEB='')
-            r = http('POST', s.hpc + 'apptemplates/BASIC/BASE/job', s.h, {'strJobManagerID': s.boss, 'mapAppJobInfo': job})
+            r = web('POST', s.hpc + 'apptemplates/BASIC/BASE/job', s.h, {'strJobManagerID': s.boss, 'mapAppJobInfo': job})
             if not good(r):
                 say(f'  {s.name}只交上 {len(s.jobs)} 个作业：{str(r.get("msg"))[:120]}')
                 break
@@ -171,14 +187,14 @@ class Place:
 
     def states(s):
         with ThreadPoolExecutor(6) as ex:
-            r = list(ex.map(lambda j: http('GET', s.hpc + 'jobs/' + j, s.h), s.jobs))
+            r = list(ex.map(lambda j: web('GET', s.hpc + 'jobs/' + j, s.h), s.jobs))
         return [(q.get('data') or {}).get('jobStatus') or '?' if good(q) else '?' for q in r]
 
     def cancel(s):
         """只取消自己交的作业"""
         if s.jobs:
             m = ';'.join(f'{s.boss},{s.user}:{j}:' for j in s.jobs)
-            http('DELETE', s.hpc + 'jobs', s.h, form={'jobMethod': 5, 'strJobInfoMap': m})
+            web('DELETE', s.hpc + 'jobs', s.h, form={'jobMethod': 5, 'strJobInfoMap': m})
         s.jobs = []
 
 
@@ -222,11 +238,17 @@ def run(cmd, d, build):
     e.wait()
 
 
+MANY = [0]  # 这一批一共几局：到齐了一起交
+
+
+TALK = say  # 进度只上屏幕，不写进过程.txt
+
+
 def dispatch():
     while True:
         time.sleep(1)
         with LOCK:
-            if not WAIT or time.time() - WAIT[-1][0] < 4:
+            if not WAIT or len(WAIT) < MANY[0] and time.time() - WAIT[-1][0] < 60:
                 continue
             B = WAIT[:]
             WAIT.clear()
@@ -261,7 +283,7 @@ def batch(B):
         CACHE[build] = tgz(tree(build, 'build', lambda n: n == 'rw-brain-agent.jar' or n.startswith('arena/')))
     big = {f'game-{sha(CACHE["game"])}.tgz': CACHE['game'], f'build-{sha(CACHE[build])}.tgz': CACHE[build]}
     J, F = [], {}
-    for k, (_, cmd, d, _, _) in enumerate(B):
+    for _, cmd, d, _, _ in B:
         a = []
         for x in cmd[1:]:
             n, e, v = x.partition('=')
@@ -272,21 +294,24 @@ def batch(B):
                     big['f-' + F[v]] = b
                 x = f'{n}={{F}}/{F[v]}'
             a.append(x.replace(d, '{D}').replace(build, '{B}'))
-        J.append((f'jobs/{k:05d}', ('\n'.join(a) + '\n').encode()))
+        J.append(('\n'.join(a) + '\n').encode())
+    order = sorted(range(len(B)), key=lambda k: sha(J[k]))  # 先后固定，断了才接得上
+    B, J = [B[k] for k in order], [(f'jobs/{i:05d}', J[k]) for i, k in enumerate(order)]
     text = b''.join(b for _, b in J)
     assert b'/Users' not in text and b'/tmp' not in text, '题单里混进了本机的路径'
     names = [n for n in big if not n.startswith('f-')]
     need = f"GAME={names[0]} BUILD={names[1]} FILES='{' '.join(sorted(set(F.values())))}'\n"
     need += "SKIP='" + ' '.join(f'--exclude={q}' for q in SKIP) + "'; export SKIP\n"
-    tag = f'r-{int(t0)}'
+    turn = str(int(t0))
+    tag = 'r-' + sha(text + repr(names).encode())  # 同一份题单总是同一个文件夹：断了再来，打完的不用重打
     box = f'{P}/数据/超算/{tag}'
-    os.makedirs(box)
+    os.makedirs(box, exist_ok=True)
     for n, b in {**big, 'jobs.tgz': tgz(J), 'work.sh': WORK.encode(), 'need.sh': need.encode()}.items():
         open(f'{box}/{n}', 'wb').write(b)
 
     def send(p):
         R = f'{p.home}/{tag}'
-        for q in ('/claim', '/done'):
+        for q in ('/claim-' + turn, '/done'):
             p.mkdir(R + q)
         have = dict(p.ls(p.home))
         L = [(f'{box}/{n}', p.home, n) for n, b in big.items() if have.get(n) != len(b)]
@@ -295,7 +320,10 @@ def batch(B):
         L += [(f'{box}/{n}', R, n) for n in ('jobs.tgz', 'work.sh', 'need.sh')]
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(lambda q: p.put(*q), L))
-        p.submit(R, min(p.most, -(-len(B) // 12)))
+        old = [n for n, _ in p.ls(R + '/done') if n.endswith('.tgz')]
+        if old:
+            say(f'  {p.name}上次已经打完 {len(old)} 局')
+        p.submit(R, min(p.most, -(-(len(B) - len(old)) // 6)), turn)
 
     left, seen, lock, by = set(range(len(B))), set(), threading.Lock(), {p.name: 0 for p in ALL}
 
@@ -307,7 +335,7 @@ def batch(B):
         try:
             t = tarfile.open(fileobj=io.BytesIO(b), mode='r:gz')
             M = [(m.name, t.extractfile(m).read()) for m in t.getmembers() if m.isfile()]
-        except (tarfile.TarError, EOFError, OSError, gzip.BadGzipFile):
+        except (tarfile.TarError, EOFError, OSError, ValueError, zlib.error):
             seen.discard((p.name, n))  # 没下全，下次再来
             return
         with lock:
@@ -329,22 +357,20 @@ def batch(B):
             send(p)
         except RuntimeError as x:
             say(f'!! {p.name}：{x}')
-        ready, look, first = time.time(), 0, None
+        look, idle = 0, 0
         with ThreadPoolExecutor(8) as ex:
-            while left and p.jobs and time.time() - t0 < 3 * 3600:
+            while left and time.time() - t0 < 3 * 3600:
                 new = [n for n, _ in p.ls(f'{p.home}/{tag}/done') if n.endswith('.tgz') and (p.name, n) not in seen]
-                if new and first is None:
-                    first = time.time() - ready
                 seen.update((p.name, n) for n in new)
                 list(ex.map(lambda n: fetch(p, n), new))
                 if time.time() - look > 60:
                     look = time.time()
                     s = p.states()
-                    if not new and all(q not in ('statR', 'statQ', 'statH', '?') for q in s):
+                    idle = 0 if new or any(q in ('statR', 'statQ', 'statH', '?') for q in s) else idle + 1
+                    if idle > 1:
                         break  # 作业都结束了，也没有新成绩
-                    print(
+                    TALK(
                         f'    {time.time() - t0:.0f} 秒 {p.name}：在跑 {s.count("statR")} 排队 {s.count("statQ")}；取回 {by[p.name]}，还差 {len(left)}',
-                        flush=True,
                     )
                 time.sleep(4)
         p.cancel()
@@ -361,7 +387,7 @@ def batch(B):
     subprocess.run(['rm', '-rf', box])
     if not left:
         for p in ALL:
-            http('POST', f'{p.disk}remove?paths={p.q(p.home + "/" + tag)}&recursive=true', p.h)
+            web('POST', f'{p.disk}remove?paths={p.q(p.home + "/" + tag)}&recursive=true', p.h)
     return [B[k] for k in sorted(left)]
 
 
@@ -378,6 +404,8 @@ def start(limit):
         assert u is not None, p.name + ' 查不到用量'
         START[p.name] = u
     LIMIT[0] = limit
+    for q in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(q, lambda *_: ([p.cancel() for p in ALL], os._exit(1)))  # 被停掉时也要取消作业
     atexit.register(lambda: [p.cancel() for p in ALL])
     crew.ON, crew.run = True, run
     threading.Thread(target=dispatch, daemon=True).start()

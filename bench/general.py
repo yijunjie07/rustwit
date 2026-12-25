@@ -226,6 +226,7 @@ HEAT = 1.0  # 练习时指挥的随机度：要多试才学得到；考试用 0.
 
 
 def many(J, jobs, play=play):
+    cloud.MANY[0] = len(J)
     with ThreadPoolExecutor(len(J) if cloud.ALL else 64 if crew.ON else jobs) as ex:
         return list(ex.map(play, J))
 
@@ -264,7 +265,7 @@ def learn(out, start, rounds, n, lr, curious, jobs, gate, seeds):
 
     def say(*x):
         print(*x, file=L, flush=True)
-        print(*x, flush=True)
+        cloud.TALK(*x)
 
     referee.say = cloud.say = say
     raw = lambda r: f'{out}/指挥{r:03d}.mind'
@@ -427,10 +428,10 @@ def test(lead, seeds, jobs, first, heat, foe=''):
     G = [g for g, _ in many(J, jobs)]
     v = [0.5 if g.get('result') not in ('win', 'loss') else float((g['result'] == 'win') != bool(k % 2)) for k, g in enumerate(G)]
     line = f'{len(G)} 局 {time.time() - t:.0f} 秒：她指挥 {v.count(1.0)} 胜 {v.count(0.0)} 负 {v.count(0.5)} 平，得分 {100 * np.mean(v):.0f}% ±{196 * np.std(v) / len(v) ** 0.5:.0f}；出错 {sum(bool(g["error"]) for g in G)}；{G[0]["pace"]}'
-    print(line, flush=True)
+    cloud.TALK(line)
     for i, m in enumerate(N):
         q = [x for k, x in enumerate(v) if k // 2 % len(N) == i]
-        print(f'   {m[4:26]:<23} {100 * np.mean(q):.0f}%')
+        cloud.TALK(f'   {m[4:26]:<23} {100 * np.mean(q):.0f}%')
     return line
 
 
