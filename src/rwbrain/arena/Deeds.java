@@ -41,8 +41,37 @@ public final class Deeds {
             credit.put(a, c == null ? q : c + q);
             return;
         }
+        double worth = Math.min(1, damage / v.cv) * v.r().c();
         Life l = ALL.get(a);
-        if (l != null) l.dealt += Math.min(1, damage / v.cv) * v.r().c();
+        if (l != null) l.dealt += worth;
+        if (FATES) {
+            mark(a.eh)[0] += worth;
+            mark(v.eh)[1] += worth;
+        }
+    }
+    /** -Drwbrain.fates: who dealt and who lost how much, every five seconds (bench/squads.py adds it up per squad). */
+    private static final boolean FATES = Boolean.getBoolean("rwbrain.fates");
+    private static final Map<Long, double[]> CELLS = new LinkedHashMap<Long, double[]>();
+    private static final StringBuilder HITS = new StringBuilder();
+    private static int now, cell;
+    private static double[] mark(long id) {
+        if (now / 300 != cell) flush();
+        double[] c = CELLS.get(id);
+        if (c == null) CELLS.put(id, c = new double[2]);
+        return c;
+    }
+    private static void flush() {
+        for (Map.Entry<Long, double[]> e : CELLS.entrySet())
+            HITS.append(cell * 5)
+                    .append(',')
+                    .append(e.getKey())
+                    .append(',')
+                    .append(Math.round(e.getValue()[0]))
+                    .append(',')
+                    .append(Math.round(e.getValue()[1]))
+                    .append('\n');
+        CELLS.clear();
+        cell = now / 300;
     }
     static void born(am u, int team, int tick) {
         Life l = new Life();
@@ -53,6 +82,7 @@ public final class Deeds {
         ALL.put(u, l);
     }
     static void watch(int tick) {
+        now = tick;
         for (Map.Entry<am, Life> e : ALL.entrySet())
             if (e.getValue().died < 0 && e.getKey().bV) e.getValue().died = tick;
     }
@@ -71,6 +101,11 @@ public final class Deeds {
         for (Life l : ALL.values())
             o.println(l.team + "," + l.type + "," + l.cost + "," + l.born / 60 + "," + (l.died < 0 ? -1 : l.died / 60) + ","
                     + Math.round(l.dealt));
+        o.close();
+        if (!FATES) return;
+        flush();
+        o = new PrintWriter(new OutputStreamWriter(new FileOutputStream(new File(dir, "hits.csv")), "UTF-8"));
+        o.print(HITS);
         o.close();
     }
 }

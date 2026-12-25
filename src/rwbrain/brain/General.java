@@ -415,9 +415,9 @@ final class General {
             if (told == null)
                 lost++;
             else
-                row(tick, x, all, told, -1, field);
+                row(s, tick, x, all, told, -1, field);
         } else
-            row(tick, x, all, own, own.p, field);
+            row(s, tick, x, all, own, own.p, field);
         if (own != null) {
             if (!own.same(s.goal)) s.since = tick;
             s.goal = own;
@@ -506,8 +506,10 @@ final class General {
 
     // ---------- records for training ----------
     private DataOutputStream out, fields;
+    /** One line per recorded order: when, where the squad was, where it was sent, who was in it. */
+    private Writer squadsOut;
     /** Same layout as the purchases: second, choices, the one taken, its odds; the situation and every choice in hundredths. */
-    private void row(int tick, float[] x, List<Option> all, Option took, double p, float[][] field) {
+    private void row(Squad s, int tick, float[] x, List<Option> all, Option took, double p, float[][] field) {
         String dir = System.getProperty("rwbrain.log");
         if (dir == null || !Boolean.getBoolean("rwbrain.rows")) return;
         try {
@@ -524,6 +526,15 @@ final class General {
             for (Option o : all)
                 for (float v : o.f) hundredth(v);
             World.write(fields, field);
+            if (Boolean.getBoolean("rwbrain.fates")) {
+                if (squadsOut == null)
+                    squadsOut =
+                            new OutputStreamWriter(new FileOutputStream(new File(dir, "team" + b.me.k + ".squads.csv")), "UTF-8");
+                squadsOut.write(tick / 60 + "," + Math.round(s.x) + "," + Math.round(s.y) + "," + Math.round(took.x) + ","
+                        + Math.round(took.y) + ",");
+                for (y u : s.us) squadsOut.write(u.eh + " ");
+                squadsOut.write("\n");
+            }
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
@@ -536,6 +547,7 @@ final class General {
         try {
             if (out != null) out.close();
             if (fields != null) fields.close();
+            if (squadsOut != null) squadsOut.close();
         } catch (IOException e) {}
     }
     private void hundredth(float v) throws IOException { out.writeShort(Math.max(-32000, Math.min(32000, Math.round(v * 100)))); }
