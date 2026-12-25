@@ -123,6 +123,8 @@ class Place:
             if good(r):
                 s.hpc, s.boss = u + '/hpc/openapi/v2/', str(r['data'][0]['id'])
                 break
+        else:
+            raise RuntimeError('交作业的接口连不上')
         s.jobs, s.have = [], None
 
     q = staticmethod(lambda p: urllib.parse.quote(p, safe=''))
@@ -437,7 +439,11 @@ def start(limit):
     for name, queue, most, way in PLACES:
         t = [q['token'] for q in T if name in q['clusterName'] and q.get('token')]
         if t:
-            ALL.append(Place(name, queue, most, way, user, t[0]))
+            try:
+                ALL.append(Place(name, queue, most, way, user, t[0]))
+            except RuntimeError as x:
+                say(f'  这次不用{name}：{x}')
+    assert ALL, '超算一个区都连不上'
     for p in ALL:
         u = p.used()
         assert u is not None, p.name + ' 查不到用量'
