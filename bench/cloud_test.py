@@ -59,7 +59,7 @@ class Fake:
             s.done = min(N, s.done + 8)
 
     states = lambda s: ['statC'] * len(s.jobs)
-    get = lambda s, f: result()
+    get = lambda s, f: b'' if '/now-' in f else result()
     used = lambda s: 0
     busy = lambda s: ''
 

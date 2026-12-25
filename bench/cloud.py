@@ -499,7 +499,11 @@ def batch(B):
         L += [(f'{box}/{n}', R, n) for n in ('jobs.tgz', 'need.sh')]
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(lambda q: p.put(*q), L))
+        last = p.get(f'{p.home}/now-{LANE}').decode('utf8', 'replace').split()
         p.put(f'{box}/now', p.home, f'now-{LANE}')  # 都传好了才挂牌，等着的作业马上来接
+        if len(last) == 2 and last != [tag, turn] and re.fullmatch(r'r-[0-9a-f]{16}', last[0]) and last[1].isdigit():
+            # 这条道上一批的领题牌作废：上一批要是没打完就被停掉了，作业还会一直打那些旧题
+            web('POST', f'{p.disk}remove?paths={p.q(f"{p.home}/{last[0]}/claim-{last[1]}")}&recursive=true', p.h)
         old = [n for n, _ in p.ls(R + '/done') if n.endswith('.tgz')]
         if old:
             say(f'  {p.name}上次已经打完 {len(old)} 局')
