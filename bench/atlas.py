@@ -2,11 +2,12 @@
 """战略地图：整局的打法是一个点，看哪里强、在哪种地图上强、谁克谁、有多少种一样好的打法。
 打法不起名字、不由人写：从两万局随机性子里，自动找出“真正会改变行为”的那些方向（轴），只在这些方向上大胆试。
 （2026-12-26 查出：不改变行为的方向只会添乱，让她变弱；改变行为的方向没有测到代价。以前把两种混在一起，才以为越不一样越弱。）
-bench/atlas.py axes 目录 --src 海选目录            找轴，存成 目录/轴.npz
-bench/atlas.py play 目录 --games 9000 --cloud inf   双方各随机抽一种打法对打，逐局存；断了用同一条命令接着打
-bench/atlas.py fit 目录                             画地图，并在没用过的局上检验；存 目录/地图.npz
-play 加 --switch：每局中途换两次打法，时间随机，另存换的时候各自的处境：用来学“什么局面该换成什么打法”
-play 加 --center 点.npz：不从原来的她出发，从这个点出发试
+bench/atlas.py axes 目录 --src 海选目录                    找轴，存成 目录/轴.npz
+bench/atlas.py widen 目录 --old 旧目录 --src 海选目录       第二张地图：再加小队分工、新事实和几个手写的数字
+bench/atlas.py play 目录 --games 9000 --cloud inf          双方各随机抽一种打法对打，逐局存；断了用同一条命令接着打
+    --switch：每局中途换两次打法，时间随机，另存换的时候各自的处境：用来学“什么局面该换成什么打法”
+    --center 点.npz：不从原来的她出发，从这个点出发试
+bench/atlas.py fit 目录                                    画地图，并在没用过的局上检验；存 目录/地图.npz
 要用冻结的程序：RW_BUILD=…/build"""
 
 import argparse, fcntl, json, os, sys, threading, time
@@ -18,10 +19,13 @@ import numpy as np
 import arena, cloud, foster, general, records
 
 BLOCKS = [(0, 41), (41, 123), (123, 161), (161, 237)]  # 买兵开局、买兵以后、指挥开局、指挥以后
-GENES = (
-    ('wing', 2400, 0.8),
-    ('wingRisk', 0.45, 0.6),
-)  # 飞机攒多少才出门、敢冒多大险：手写的数字，也交给她试（倍数的对数，一格多大）
+# 手写的数字也交给她试（倍数的对数，最后一项是一格多大）：飞机攒多少才出门、敢冒多大险
+GENES = [('wing', 2400, 0.8), ('wingRisk', 0.45, 0.6)]
+# 第二张地图再加：攒钱的耐心、能看多远的大件、分几路小队、船攒多少才出门
+MORE_GENES = [('wing', 2400, 1.0), ('wingRisk', 0.45, 0.7), ('patience', 12, 1.0), ('reach', 120, 0.7)]
+MORE_GENES += [('squads', 5, 0.7), ('fleet', 2600, 0.8)]
+SPLIT = ['splitSlow', 'splitFast', 'splitHover']  # 慢的、快的、悬浮的小队，各有几成听第二套性子
+FACTS, FACT = 5, 2.5  # 只有性子看得见的五样事实（General.MORE）；它们的波动大约 0.4，乘 2.5 就和别的特征一样有分量
 
 
 def games(src):
@@ -35,30 +39,34 @@ def games(src):
     return G
 
 
-def axes(out, src, n=20):
-    W = np.load(src + '/性子.npz')['W'].astype(float)
-    G, sd = games(src), W.std(0) + 1e-9
-    X, who = W / sd, np.array([g['key'][0] for g in G])
+def ways(G, X, Y):
+    """哪些方向真正改变行为。X：每个性子（标准化以后），Y：每局的行为。返回按影响大小排好的方向"""
+    who = np.array([g['key'][0] for g in G])
     spots = sorted({(g['key'][1], g['key'][3]) for g in G})
     D = np.eye(len(spots))[[spots.index((g['key'][1], g['key'][3])) for g in G]]
-    N = np.bincount(who, minlength=len(W)).astype(float)
-    y = np.array([g['score'] for g in G])
-    # 每个性子的平均行为，减去地图和出生点的影响，以一局的波动为 1
-    Y = np.array([g['me'] + (g.get('go') or [np.nan] * 43) for g in G], float)
-    M = np.zeros((len(W), Y.shape[1]))
+    M = np.zeros((len(X), Y.shape[1]))  # 每个性子的平均行为，减去地图和出生点的影响，以一局的波动为 1
     for k in range(Y.shape[1]):
         ok = ~np.isnan(Y[:, k])
         v = Y[ok, k] - D[ok] @ np.linalg.lstsq(D[ok], Y[ok, k], rcond=None)[0]
-        M[:, k] = np.bincount(who[ok], v / (v.std() + 1e-9), len(W)) / np.maximum(np.bincount(who[ok], minlength=len(W)), 1)
-    w = N**0.5
-    K = X * w[:, None]
-    U, s, _ = np.linalg.svd(np.linalg.solve(K.T @ K + 1e4 * np.eye(len(sd)), K.T @ (M * w[:, None])), full_matrices=False)
+        M[:, k] = np.bincount(who[ok], v / (v.std() + 1e-9), len(X)) / np.maximum(np.bincount(who[ok], minlength=len(X)), 1)
+    w = np.bincount(who, minlength=len(X)).astype(float)[:, None] ** 0.5
+    K = X * w
+    return np.linalg.svd(np.linalg.solve(K.T @ K + 1e4 * np.eye(X.shape[1]), K.T @ (M * w)), full_matrices=False)[:2]
+
+
+def axes(out, src, n=20):
+    W = np.load(src + '/性子.npz')['W'].astype(float)
+    G, sd = games(src), W.std(0) + 1e-9
+    X, who, y = W / sd, np.array([g['key'][0] for g in G]), np.array([g['score'] for g in G])
+    U, s = ways(G, X, np.array([g['me'] + (g.get('go') or [np.nan] * 43) for g in G], float))
     # 另加 4 条：两万局里算出来“更容易赢”的方向，分成四块
-    i, r = np.where(N > 0)[0], np.linalg.norm(X, axis=1)
+    N = np.bincount(who, minlength=len(W)).astype(float)
+    i, r, w = np.where(N > 0)[0], np.linalg.norm(X, axis=1), N**0.5
     m = np.bincount(who, y, len(W))[i] / N[i]
     B = np.c_[np.ones(len(i)), r[i], r[i] ** 2] * w[i, None]
     rest = m * w[i] - B @ np.linalg.lstsq(B, m * w[i], rcond=None)[0]
-    c = np.linalg.solve(K[i].T @ K[i] + 1e4 * np.eye(len(sd)), K[i].T @ rest)
+    K = X[i] * w[i, None]
+    c = np.linalg.solve(K.T @ K + 1e4 * np.eye(len(sd)), K.T @ rest)
     C = np.zeros((len(sd), len(BLOCKS)))
     for j, (a, b) in enumerate(BLOCKS):
         C[a:b, j] = c[a:b] / np.linalg.norm(c[a:b])
@@ -71,36 +79,78 @@ def axes(out, src, n=20):
     )
 
 
+def widen(out, old, src, n=12):
+    """第二张地图：主轴和旧的一样，再加分工的轴（指挥那一半性子里，真正改变走法的方向）"""
+    q, G = np.load(old + '/轴.npz'), [g for g in games(src) if g.get('go')]
+    X = np.load(src + '/性子.npz')['W'].astype(float) / q['sd']
+    U, s = ways(G, X[:, 123:], np.array([g['go'] for g in G], float))
+    os.makedirs(out, exist_ok=True)
+    np.savez(out + '/轴.npz', **{k: q[k] for k in q.files}, role=U[:, :n])
+    print(f'分工的轴 {n} 条，占走法变化的 {100 * (s[:n] ** 2).sum() / (s**2).sum():.0f}%；一共 {Map(out).dim} 个数')
+
+
 class Map:
-    """打法（一个点 z）↔ 游戏里的性子"""
+    """打法（一个点 z）↔ 游戏里的性子。z 依次是：
+    主轴 | 分工（第二套性子和第一套差在哪）| 第一套看新事实 | 第二套看新事实 | 各种小队分出几成 | 手写的数字
+    旧地图只有主轴和手写的数字"""
 
     def __init__(s, out):
         q = np.load(out + '/轴.npz')
-        s.Q, s.sd = q['axes'], q['sd']
-        s.n = s.Q.shape[1]
-        s.dim = s.n + len(GENES)
+        s.Q, s.sd, s.role = q['axes'], q['sd'], q['role'] if 'role' in q.files else None
+        s.n, s.genes_ = s.Q.shape[1], MORE_GENES if s.role is not None else GENES
+        more = [] if s.role is None else [s.role.shape[1], FACTS, FACTS, len(SPLIT)]
+        s.at = np.cumsum([0, s.n, *more, len(s.genes_)])
+        s.dim = int(s.at[-1])
+
+    def part(s, z, k):
+        k %= len(s.at) - 1
+        return np.asarray(z, float)[s.at[k] : s.at[k + 1]]
 
     def whim(s, z):
-        return np.round((s.Q @ np.asarray(z)[: s.n]) * s.sd, 2)
+        return np.round((s.Q @ s.part(z, 0)) * s.sd, 2)
 
     def genes(s, z):
-        return ','.join(f'{g}={base * 2 ** (step * v):.4g}' for (g, base, step), v in zip(GENES, np.asarray(z)[s.n :]))
-
-    def side(s, z, brain=None):
-        return brain or general.BRAIN, s.whim(z), s.genes(z)
+        r = [f'{g}={base * 2 ** (step * v):.4g}' for (g, base, step), v in zip(s.genes_, s.part(z, -1))]
+        return ','.join(r + ([f'{g}={v:.2f}' for g, v in zip(SPLIT, s.part(z, 4))] if s.role is not None else []))
 
     def back(s, w):
-        """性子 → 最近的点（飞机的两个数当作没改）"""
-        return np.r_[s.Q.T @ (np.asarray(w, float) / s.sd), np.zeros(len(GENES))]
+        """性子 → 最近的点（其余都当作没改）"""
+        return np.r_[s.Q.T @ (np.asarray(w, float) / s.sd), np.zeros(s.dim - s.n)]
+
+    def options(s, t, plans, cuts=()):
+        """第 t 边先后用几种打法 → 游戏参数。性子本来分三段（4 分钟、10 分钟换段），和换打法的时间合在一起切开"""
+        edge, buy, go, go2 = sorted({240, 600, *cuts}), [], [], []
+        V = [s.whim(z) for z in plans]
+        for a in [0, *edge]:
+            k, p = sum(a >= c for c in cuts), (a >= 240) + (a >= 600)
+            buy += list(V[k][41 * p : 41 * (p + 1)])
+            u = V[k][123 + 38 * p : 123 + 38 * (p + 1)]
+            if s.role is None:
+                go += list(u)
+                continue
+            d = (s.role @ s.part(plans[k], 1) * s.sd[123:])[38 * p : 38 * (p + 1)]
+            go += [*u, *(FACT * s.part(plans[k], 2))]
+            go2 += [*(u + d), *(FACT * s.part(plans[k], 3))]
+        f = lambda v: ','.join(f'{q:.4g}' for q in v)
+        r = [f'-Drwbrain.cuts.{t}=' + ','.join(map(str, edge)), f'-Drwbrain.whim.{t}={f(buy)}', f'-Drwbrain.urge.{t}={f(go)}']
+        return r + ([f'-Drwbrain.urge2.{t}={f(go2)}'] if go2 else [])
 
 
-def draw(r, dim, far):
+def draw(r, M, far):
     """一种随机的打法：方向随便，走多远也随便；一成是原来的她"""
     if r.random() < 0.1:
-        return np.zeros(dim)
-    v = r.normal(size=dim)
-    v[: dim - len(GENES)] *= far * r.random() ** 0.5 / np.linalg.norm(v[: dim - len(GENES)])
-    return np.round(v, 2)
+        return np.zeros(M.dim)
+    z = r.normal(size=M.dim)
+
+    def ball(a, b, far):
+        z[a:b] *= far * r.random() ** 0.5 / np.linalg.norm(z[a:b])
+
+    ball(0, M.n, far)
+    if M.role is not None:
+        ball(M.at[1], M.at[2], 0.8 * far)
+        z[M.at[2] : M.at[4]] *= 2
+        z[M.at[4] : M.at[5]] = r.uniform(0, 0.8, len(SPLIT)) * (r.random() < 0.75)  # 四分之一的局不分工
+    return np.round(z, 2)
 
 
 def switching(r):
@@ -109,16 +159,10 @@ def switching(r):
     return [a, a + int(r.integers(90, 361))]
 
 
-def script(M, t, plans, cuts):
-    """第 t 边先后用几种打法：性子本来分三段（4 分钟、10 分钟换段），和换打法的时间合在一起切开"""
-    edge = sorted({240, 600, *cuts})
-    V, buy, go = [foster.scaled(M.whim(z), 0.3) for z in plans], [], []
-    for a in [0, *edge]:
-        w, p = V[sum(a >= c for c in cuts)], (a >= 240) + (a >= 600)
-        buy += list(w[41 * p : 41 * (p + 1)])
-        go += list(w[123 + 38 * p : 123 + 38 * (p + 1)])
-    f = lambda v: ','.join(f'{q:.4g}' for q in v)
-    return [f'-Drwbrain.cuts.{t}=' + ','.join(map(str, edge)), f'-Drwbrain.whim.{t}={f(buy)}', f'-Drwbrain.urge.{t}={f(go)}']
+def job(M, m, seed, plans, cuts=((), ()), brain=None):
+    """一局：双方各自先后用的打法；随机度和考试一样"""
+    sides = [(brain or general.BRAIN, None, M.genes(plans[t][0])) for t in (0, 1)]
+    return m, seed, sides, 0.3, (0, 0), M.options(0, plans[0], cuts[0]) + M.options(1, plans[1], cuts[1])
 
 
 def scene(X, cuts):
@@ -141,25 +185,19 @@ def lock(out):
 def play(out, n, first, far, jobs, switch=False, center=None):
     M, N, hold, mu, box = Map(out), arena.names(), lock(out), threading.Lock(), out + '/对局.jsonl'
     done = {json.loads(l)['k'] for l in open(box) if l.endswith('\n')} if os.path.exists(box) else set()
+    c = np.zeros(M.dim) if center is None else center
 
     def one(k):
-        r = np.random.default_rng([first, k])
-        c = np.zeros(M.dim) if center is None else center
-        m, more = N[k % len(N)], {}
-        if switch:
-            z = [[np.round(c + draw(r, M.dim, far), 2) for _ in range(3)] for _ in (0, 1)]
-            cuts = [switching(r) for _ in (0, 1)]
-            x = sum((script(M, t, z[t], cuts[t]) for t in (0, 1)), [])
-            g = foster.play((m, first + k, [(general.BRAIN, None, M.genes(z[t][0])) for t in (0, 1)], 0.3, (0, 0), x))
-            if not g['error']:
-                more = dict(cuts=cuts, scene=[scene(g['rows'][t], cuts[t]) for t in (0, 1)])
-        else:
-            z = [np.round(c + draw(r, M.dim, far), 2) for _ in (0, 1)]
-            g = foster.play((m, first + k, [M.side(q) for q in z], 0.3, (0, 0)))
+        r, m = np.random.default_rng([first, k]), N[k % len(N)]
+        z = [[np.round(c + draw(r, M, far), 2) for _ in range(3 if switch else 1)] for _ in (0, 1)]
+        cuts = [switching(r) if switch else [] for _ in (0, 1)]
+        g = foster.play(job(M, m, first + k, z, cuts))
         if g['error']:
             return 0
-        win = {'win': 1.0, 'loss': 0.0}.get(g['result'], 0.5)
-        q = dict(k=k, map=m, z=[np.asarray(v).tolist() for v in z], win=win, me=g['me'], go=g['go'], **more)
+        q = dict(k=k, map=m, z=[[v.tolist() for v in p] if switch else p[0].tolist() for p in z])
+        if switch:
+            q.update(cuts=cuts, scene=[scene(g['rows'][t], cuts[t]) for t in (0, 1)])
+        q.update(win={'win': 1.0, 'loss': 0.0}.get(g['result'], 0.5), me=g['me'], go=g['go'])
         with mu, open(box, 'a') as f:
             f.write(json.dumps(q, ensure_ascii=False) + '\n')
         return 1
@@ -173,12 +211,13 @@ def play(out, n, first, far, jobs, switch=False, center=None):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('what', choices=['axes', 'play', 'fit'])
+    p.add_argument('what', choices=['axes', 'widen', 'play', 'fit'])
     p.add_argument('out')
     p.add_argument('--src')
+    p.add_argument('--old', help='widen：旧地图的目录')
     p.add_argument('--games', type=int, default=9000)
     p.add_argument('--first', type=int, default=300000)
-    p.add_argument('--far', type=float, default=15, help='离原来的她最远多少')
+    p.add_argument('--far', type=float, default=15, help='离出发点最远多少')
     p.add_argument('--switch', action='store_true')
     p.add_argument('--center')
     p.add_argument('--jobs', type=int, default=4)
@@ -186,6 +225,8 @@ def main():
     a = p.parse_args()
     if a.what == 'axes':
         return axes(a.out, a.src)
+    if a.what == 'widen':
+        return widen(a.out, a.old, a.src)
     if a.what == 'play':
         if a.cloud:
             cloud.SKIP += ['*.buys', '*.fields', '*.grounds', '*.done.csv', '*deeds.csv']
@@ -193,7 +234,7 @@ def main():
         return play(a.out, a.games, a.first, a.far, a.jobs, a.switch, np.load(a.center)['z'] if a.center else None)
     import atlas_fit
 
-    atlas_fit.fit(a.out)
+    atlas_fit.fit(a.out, a.src)
 
 
 if __name__ == '__main__':
