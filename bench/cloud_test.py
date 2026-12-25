@@ -59,6 +59,9 @@ class Fake:
     used = lambda s: 0
     busy = lambda s, R: ''
 
+    def adopt(s, tag):
+        pass
+
     def cancel(s):
         s.jobs = []
 

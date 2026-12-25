@@ -311,6 +311,17 @@ class Place:
                 r.append(f'{sum(int(a) * 60 + float(b) for a, b in c) / int(w[1]):.1f}/{k[1]}')
         return '用了几个核 ' + ' '.join(r) if r else ''
 
+    def adopt(s, tag):
+        """断线前交的作业，这次运行不知道编号：按文件夹认回来，好一起取消。不然轮到它时文件夹已经删了，会报错"""
+        r = web('GET', f'{s.hpc}jobs?start=0&limit=60&strClusterIDList={s.boss}', s.h)
+        L = (r.get('data') or {}).get('list') or [] if good(r) else []
+        known = {j for j, _ in s.jobs}
+        s.jobs += [
+            (str(j['jobId']), 4)
+            for j in L
+            if j['jobStatus'] in ('statQ', 'statR') and j['workDir'].endswith('/' + tag) and str(j['jobId']) not in known
+        ]
+
     def cancel(s):
         """只取消自己交的作业"""
         if s.jobs:
@@ -534,6 +545,7 @@ def batch(B):
             list(ex.map(watch, ALL))
     finally:
         for p in ALL:
+            p.adopt(tag)
             p.cancel()
     say(
         f'  超算 {len(B) - len(left)} 局 {time.time() - t0:.0f} 秒（{"，".join(f"{k} {v}" for k, v in by.items())}）；累计 {spent():.1f} 核时'
