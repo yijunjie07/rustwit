@@ -5,7 +5,7 @@ import com.corrodinggames.rts.game.n;
 import com.corrodinggames.rts.game.units.am;
 import com.corrodinggames.rts.gameFramework.l;
 
-/** What a map looks like before anybody moves: ground, start positions, pools. For choosing openings (bench/openings.py). */
+/** What a map looks like before anybody moves: ground, start positions, pools. For choosing openings (bench/starts.py). */
 public final class Openings {
     public static void main(String[] args) throws Exception {
         l engine = Arena.open(args[0], 1, 0, 0);
