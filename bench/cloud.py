@@ -125,7 +125,7 @@ class Place:
                 break
         else:
             raise RuntimeError('交作业的接口连不上')
-        s.jobs, s.have = [], None
+        s.jobs, s.have, s.full = [], None, False
 
     q = staticmethod(lambda p: urllib.parse.quote(p, safe=''))
 
@@ -173,7 +173,7 @@ class Place:
 
     def submit(s, R, n, turn):
         """最多交 n 个：小的先交；正在排队或在跑的不重复占名额"""
-        free = list(s.most)
+        free, s.full = list(s.most), False
         for _, c in s.jobs:
             free.remove(c)
         for cores in free[:n]:
@@ -188,7 +188,8 @@ class Place:
             job.update(GAP_STD_OUT_FILE=R + '/out.%j', GAP_STD_ERR_FILE=R + '/err.%j', GAP_SCHEDULER_OPT_WEB='')
             r = web('POST', s.hpc + 'apptemplates/BASIC/BASE/job', s.h, {'strJobManagerID': s.boss, 'mapAppJobInfo': job})
             if not good(r):
-                say(f'  {s.name}只交上 {len(s.jobs)} 个作业：{str(r.get("msg"))[:120]}')
+                s.full = 'submit job limit' in str(r.get('msg'))
+                TALK(f'  {s.name}只交上 {len(s.jobs)} 个作业：{"名额满了" if s.full else str(r.get("msg"))[:120]}')
                 break
             s.jobs.append((str(r['data']), cores))
 
@@ -374,11 +375,18 @@ def batch(B):
 
     def watch(p):
         """一个区域：交作业，然后一直取成绩"""
-        try:
-            send(p)
-        except RuntimeError as x:
-            say(f'!! {p.name}：{x}')
-        look, idle, told, mine = 0, 0, 0, []  # mine：这个区域自己打完的
+        for _ in range(30):  # 文件没传好就绝不交作业：不然作业一启动就挂，还把名额占满
+            try:
+                send(p)
+                break
+            except RuntimeError as x:
+                say(f'  {p.name}的文件没传上去，过一分钟再试：{x}')
+                time.sleep(60)
+                if not left:
+                    return
+        else:
+            return
+        look, idle, told, mine, dead = 0, 0, 0, [], 0  # mine：这个区域自己打完的；dead：结束了的作业
         with ThreadPoolExecutor(8) as ex:
             while left and time.time() - t0 < 3 * 3600:
                 try:
@@ -388,11 +396,15 @@ def batch(B):
                     list(ex.map(lambda n: fetch(p, n), new))
                     if time.time() - look > 60:
                         look = time.time()
-                        s = p.states()
+                        s, had = p.states(), len(p.jobs)
                         p.jobs = [j for j, q in zip(p.jobs, s) if q in ('statR', 'statQ', 'statH', 'statW', 'statS', '?')]
+                        dead += had - len(p.jobs)
+                        if dead >= 5 and not mine:
+                            say(f'!! {p.name}：{dead} 个作业都结束了，一局也没打完，不再交了')
+                            break
                         if len(p.ls(f'{p.home}/{tag}/claim-{turn}')) < len(B):  # 还有没领的局：补交
                             p.submit(f'{p.home}/{tag}', -(-len(left) // 8) - len(p.jobs), turn)
-                        idle = 0 if new or p.jobs else idle + 1
+                        idle = 0 if new or p.jobs or p.full else idle + 1  # 名额被别的批次占满时接着等
                         if idle > 1:
                             break  # 作业都结束了，也没有新成绩
                         TALK(
