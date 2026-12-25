@@ -138,7 +138,7 @@ def copy(dirs, out, eyes, epochs, lr=1e-3, size=256):
     tr, va = np.where(~val)[0], np.where(val)[0]
     va = r.permutation(va)[:12000]
     torch.manual_seed(1)
-    net = grand.build(64, 2, S=S, A=C).to(dev)
+    net = grand.build(96, 3, S=S, A=C).to(dev)
     if eyes:
         old = torch.load(eyes + '.pt', map_location=dev)['net']
         mine = net.state_dict()
