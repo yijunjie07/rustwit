@@ -193,14 +193,14 @@ def main():
             f'  性子 {s}：{len(q)} 个，平均得分 {100 * v.mean():.0f}%，最好 {100 * v.max():.0f}%，运营差多远 {np.mean([x[2] for x in q]):.2f}'
         )
     real = [w for w in who if size[w] > 0.1]
-    best, _ = pick(T, real, 25, 3, 0.3)
+    best, _ = pick(T, real, 35, 3, 0.3)
     R2 = stage(a.out, '复赛', best, W, [71000 + 5000 * ARMY, 71001 + 5000 * ARMY], a.jobs)
     T2 = table(R2, best)
     say(
-        f'复赛 {len(R2)} 局（新题）：按运营分 25 堆，每堆最多取 3 个，共 {len(best)} 个；'
+        f'复赛 {len(R2)} 局（新题）：按运营分 35 堆，每堆最多取 3 个，共 {len(best)} 个；'
         f'平均 {100 * np.mean([T[w][0] for w in best]):.0f}% → {100 * np.mean([T2[w][0] for w in best]):.0f}%'
     )
-    last, _ = pick(T2, best, 20, 1, 0.38)  # 20 种不同的运营，每种留最强的一个
+    last, _ = pick(T2, best, 30, 1, 0.38)  # 最多 30 种不同的运营，每种留最强的一个
     R3 = stage(a.out, '决赛', last, W, [72000 + 5000 * ARMY + k for k in range(12)], a.jobs)
     T3 = table(R3, last)
     # 自己和自己也有波动：几乎没有性子的那几个差多远，就是“其实没变”的线
@@ -211,12 +211,20 @@ def main():
         say(f'  第 {w} 号（{size[w]}）：{100 * s:.0f}% ±{100 * e:.0f}（{n} 局），差多远 {d:.2f}；{tell(zz)}')
     M = np.array([[((T3[p][3] - T3[q][3]) ** 2).mean() ** 0.5 for q in last] for p in last])
     np.savez(a.out + '/决赛.npz', who=last, score=[T3[w][0] for w in last], z=[T3[w][3] for w in last], apart=M)
-    good = [k for k, w in enumerate(last) if T3[w][0] >= 0.47]
-    keep = []
-    for k in sorted(good, key=lambda k: -T3[last[k]][2]):  # 从最不一样的开始，和已经留下的太像就不要
-        if all(M[k, q] > 0.5 for q in keep):
-            keep.append(k)
-    say(f'得分不低于 47% 的 {len(good)} 个，其中彼此明显不同的 {len(keep)} 个：{[last[k] for k in keep]}')
+
+    def apart(ks):
+        """从最不一样的开始留，和已经留下的太像就不要"""
+        keep = []
+        for k in sorted(ks, key=lambda k: -T3[last[k]][2]):
+            if T3[last[k]][2] > 1.5 * same and all(M[k, q] > 1.5 * same for q in keep):
+                keep.append(k)
+        return [last[k] for k in keep]
+
+    good = apart([k for k, w in enumerate(last) if T3[w][0] >= 0.47])
+    odd = apart([k for k, w in enumerate(last) if 0.38 <= T3[w][0] < 0.47])
+    say(f'“明显不同” = 差别超过 {1.5 * same:.2f}（对照的一倍半）')
+    say(f'不弱（≥47%）又彼此明显不同：{len(good)} 个 {good}')
+    say(f'暂时弱一点（38–47%）但很不一样，留着练：{len(odd)} 个 {odd}')
 
 
 if __name__ == '__main__':
