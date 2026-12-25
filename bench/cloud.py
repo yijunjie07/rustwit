@@ -626,7 +626,10 @@ def start(limit):
         assert u is not None, p.name + ' 查不到用量'
         START[p.name] = u
     LIMIT[0] = limit
-    for q in (signal.SIGTERM, signal.SIGHUP):
+    stay = os.environ.get('RW_STAY')  # 由 tools/stay.py 看着：断线不算被停掉，接着打
+    if stay:
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    for q in (signal.SIGTERM,) if stay else (signal.SIGTERM, signal.SIGHUP):
         signal.signal(q, lambda *_: ([p.cancel() for p in ALL], os._exit(1)))  # 被停掉时也要取消作业
     atexit.register(lambda: [p.cancel() for p in ALL])
     crew.ON, crew.run = True, run
