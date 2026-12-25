@@ -21,6 +21,7 @@ final class Guess {
 
     Guess(Brain b) {
         this.b = b;
+        KNOWS = System.getProperty("rwbrain.knows." + b.me.k, "");
         String f = System.getProperty("rwbrain.guess." + b.me.k, System.getProperty("rwbrain.guess", ""));
         if (f.length() > 0) try {
                 BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
@@ -70,6 +71,17 @@ final class Guess {
         v[k] = Game.width() * Game.height() / 1e7f;
         return v;
     }
+    /** An experiment only, for two teams in the arena: what would it be worth to know everything? Or nothing? -Drwbrain.knows.N=all, nothing */
+    private final String KNOWS;
+    private float[] force() {
+        float[] own = new float[K];
+        for (List<y> l : Arrays.asList(b.eyes.army, b.eyes.air, b.eyes.ships, b.eyes.turrets))
+            for (y u : l) {
+                Info i = Info.of(u);
+                add(own, 0, i, i.cost);
+            }
+        return own;
+    }
     void step(int tick) {
         Eyes e = b.eyes;
         for (Eyes.Seen s : e.visible) ever.put(s.unit.eh, s.info);
@@ -79,14 +91,14 @@ final class Guess {
         next = tick + 60;
         float[] v = evidence(tick);
         for (int k = 0; k < nets.size() && k < K; k++) now[k] = (float) Math.max(0, nets.get(k).run(v, NONE));
+        if (KNOWS.length() > 0) {
+            Brain foe = Brain.of(1 - b.me.k);
+            float[] real = foe == null || KNOWS.equals("nothing") ? new float[K] : foe.guess.force();
+            for (int k = 0; k < K; k++) now[k] = lg(real[k]);
+        }
         if (!log) return;
         row = tick / 1800;
-        float[] own = new float[K];
-        for (List<y> l : Arrays.asList(e.army, e.air, e.ships, e.turrets))
-            for (y u : l) {
-                Info i = Info.of(u);
-                add(own, 0, i, i.cost);
-            } // the referee's answer sheet for the other side
+        float[] own = force(); // the referee's answer sheet for the other side
         try {
             if (out == null) {
                 String d = System.getProperty("rwbrain.log");

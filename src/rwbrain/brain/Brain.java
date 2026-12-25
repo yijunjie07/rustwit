@@ -38,6 +38,9 @@ public final class Brain {
     private int nextTerrain;
     private int next;
 
+    /** Training only: the brain of the other side. */
+    static Brain of(int k) { return k < 0 || k >= BY_TEAM.length ? null : BY_TEAM[k]; }
+
     /** Returns true when this team is ours and the vanilla decisions must be skipped. */
     public static boolean tick(Object ai) {
         a me = (a) ai;

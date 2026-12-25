@@ -27,7 +27,7 @@ def scaled(w, heat):
 
 def play(j):
     """sides：每边 (买兵的大脑, 性子或 None)；learn：哪几边的选择要拿来学；都不学就是考试，只留成绩、造什么、怎么走"""
-    m, seed, sides, heat, learn = j
+    m, seed, sides, heat, learn, *more = j
     a = argparse.Namespace(work=tempfile.mkdtemp(prefix='rwf-', dir='/tmp'), min=25, plan='', versus='')
     x = ['-Drwbrain.rows=true', '-Drwbrain.early=4', f'-Drwbrain.guess={general.GUESS}', '-Drwbrain.hold=8']
     if any(learn):
@@ -38,6 +38,7 @@ def play(j):
         if w is not None:
             v = [f'{q:.4f}' for q in scaled(w, heat)]
             x += [f'-Drwbrain.whim.{t}=' + ','.join(v[: 3 * A]), f'-Drwbrain.urge.{t}=' + ','.join(v[3 * A :])]
+    x += more[0] if more else []
     a.extra = lambda _: x
     try:
         g = arena.play((m, seed, 0, 0, a))
