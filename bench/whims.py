@@ -201,11 +201,12 @@ def main():
         f'平均 {100 * np.mean([T[w][0] for w in best]):.0f}% → {100 * np.mean([T2[w][0] for w in best]):.0f}%'
     )
     last, _ = pick(T2, best, 30, 1, 0.38)  # 最多 30 种不同的运营，每种留最强的一个
-    R3 = stage(a.out, '决赛', last, W, [72000 + 5000 * ARMY + k for k in range(12)], a.jobs)
-    T3 = table(R3, last)
-    # 自己和自己也有波动：几乎没有性子的那几个差多远，就是“其实没变”的线
-    same = np.mean([T[w][2] for w in who if size[w] < 0.1])
-    say(f'决赛 {len(R3)} 局（新题），{len(last)} 个。差多远：几乎没有性子的海选时是 {same:.2f}（局数少，偏大）')
+    ctrl = [w for w in who if size[w] < 0.1][:3]  # 对照：几乎没有性子的，打一样多局，看纯运气能差多远
+    R3 = stage(a.out, '决赛', last + ctrl, W, [72000 + 5000 * ARMY + k for k in range(12)], a.jobs)
+    T3 = table(R3, last + ctrl)
+    same = np.mean([T3[w][2] for w in ctrl])
+    line = max(0.2, 1.5 * same)  # 0.2：再小就算不是运气，看起来也没什么两样
+    say(f'决赛 {len(R3)} 局（新题），{len(last)} 个，另有 {len(ctrl)} 个对照：纯运气差 {same:.2f}')
     for w in sorted(last, key=lambda w: -T3[w][0]):
         s, e, d, zz, n = T3[w]
         say(f'  第 {w} 号（{size[w]}）：{100 * s:.0f}% ±{100 * e:.0f}（{n} 局），差多远 {d:.2f}；{tell(zz)}')
@@ -216,13 +217,13 @@ def main():
         """从最不一样的开始留，和已经留下的太像就不要"""
         keep = []
         for k in sorted(ks, key=lambda k: -T3[last[k]][2]):
-            if T3[last[k]][2] > 1.5 * same and all(M[k, q] > 1.5 * same for q in keep):
+            if T3[last[k]][2] > line and all(M[k, q] > line for q in keep):
                 keep.append(k)
         return [last[k] for k in keep]
 
     good = apart([k for k, w in enumerate(last) if T3[w][0] >= 0.47])
     odd = apart([k for k, w in enumerate(last) if 0.38 <= T3[w][0] < 0.47])
-    say(f'“明显不同” = 差别超过 {1.5 * same:.2f}（对照的一倍半）')
+    say(f'“明显不同” = 差别超过 {line:.2f}')
     say(f'不弱（≥47%）又彼此明显不同：{len(good)} 个 {good}')
     say(f'暂时弱一点（38–47%）但很不一样，留着练：{len(odd)} 个 {odd}')
 
