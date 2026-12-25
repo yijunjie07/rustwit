@@ -3,7 +3,7 @@
 bench/squads.py play 目录 --games 2000 --cloud inf   她打自己，另外记下每个小队每次下令后打掉多少、损失多少
 bench/squads.py check 目录                           先看换命令能不能改变小队的战绩，再看对小队好的命令对全军是不是也好
 bench/squads.py learn 目录                           用这些局练一轮，每过一遍存一版：目录/练N.mind
-bench/squads.py drift 目录 --new 新.mind                 跑偏没有：同一批局面，新版和起点各会派小队去哪里
+bench/squads.py change 目录 --new 新.mind                 有什么新花样：同一批局面，新版和起点各会派小队去哪里。只看不管，好坏由考试说了算
 bench/squads.py exam 新.mind[,更新.mind] --cloud inf    考试：对手写指挥，对起点
 play 要用带记录功能的程序：RW_BUILD=…/build"""
 
@@ -277,8 +277,8 @@ def learn(out, mind, window, far, trust=0.4, lr=1e-4, curious=0.01):
             break
 
 
-def drift(out, mind, new, n=40000, heat=0.3):
-    """同一批局面，两版各会怎么选（按考试的随机度）。只挑便宜仗、不占矿、全挤在一起，这里都看得出来"""
+def change(out, mind, new, n=40000, heat=0.3):
+    """同一批局面，两版各会怎么选（按考试的随机度）。和起点不一样不是错，不能拿来拦她：好坏只看考试的输赢"""
     import torch
     from whose import DEV
 
@@ -308,7 +308,7 @@ def drift(out, mind, new, n=40000, heat=0.3):
     for k in np.argsort(-share[0]):
         a, b = share[0][k], share[1][k]
         print(
-            f'  {general.KINDS[k]:　<5} {a:6.1f}% {b:6.1f}%  {b - a:+6.1f}{"  ← 变化大" if abs(b - a) > 5 or b < a / 2 and a > 1 else ""}'
+            f'  {general.KINDS[k]:　<5} {a:6.1f}% {b:6.1f}%  {b - a:+6.1f}{"  ← 新花样" if abs(b - a) > 5 or b < a / 2 and a > 1 else ""}'
         )
     for k, w in enumerate(
         (
@@ -325,14 +325,14 @@ def drift(out, mind, new, n=40000, heat=0.3):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('what', choices=['play', 'check', 'learn', 'drift', 'exam'])
+    p.add_argument('what', choices=['play', 'check', 'learn', 'change', 'exam'])
     p.add_argument('out')
     p.add_argument('--mind', default=general.B + '指挥-模仿.mind')
     p.add_argument('--games', type=int, default=2000)
     p.add_argument('--hold', type=int, default=8)
     p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--part', type=float, default=0.5, help='check 时抽几成命令')
-    p.add_argument('--new', help='drift：新版')
+    p.add_argument('--new', help='change：新版')
     p.add_argument('--window', type=int, default=30, choices=WINDOWS, help='learn：看小队下令后多少秒')
     p.add_argument('--far', type=float, default=0.05, help='learn：改动超过这么多就停')
     p.add_argument('--seeds', type=int, default=23)
@@ -347,8 +347,8 @@ def main():
         play(a.out, a.games, a.mind, a.jobs)
     elif a.what == 'check':
         check(a.out, a.mind, a.part)
-    elif a.what == 'drift':
-        drift(a.out, a.mind, a.new)
+    elif a.what == 'change':
+        change(a.out, a.mind, a.new)
     elif a.what == 'learn':
         learn(a.out, a.mind, a.window, a.far)
     else:
