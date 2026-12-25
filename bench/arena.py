@@ -36,14 +36,14 @@ def wilson(w, n):
 
 
 def jvm(props):
-    """小脑和新大脑算得多，只对它们做深度优化；其余照旧。四局对照，对局结果完全相同"""
+    """小脑和新大脑算得多，只对它们做深度优化；其余几乎不做：一局太短，编译花的时间比省的多（晚 10 倍再省 10% CPU）。结果完全相同"""
     if not any(x.startswith('-Drwbrain.micro.') or x.endswith('.mind') for x in props):
         return ['-XX:TieredStopAtLevel=1']
     return (
         [
             f'-XX:Tier4{k}={v}'
             for k, v in dict(
-                InvocationThreshold=200000, MinInvocationThreshold=100000, CompileThreshold=400000, BackEdgeThreshold=2000000
+                InvocationThreshold=2000000, MinInvocationThreshold=1000000, CompileThreshold=4000000, BackEdgeThreshold=20000000
             ).items()
         ]
         + ['-XX:CompileCommand=quiet']
