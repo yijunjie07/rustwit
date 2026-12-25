@@ -16,7 +16,7 @@ LEAD = general.B + '指挥-模仿.mind'
 
 def play(j):
     """m 图；aware：0 号和 1 号里谁会配合；pal：2、3 号是谁"""
-    m, seed, aware, pal, level, minutes, extra, how = j
+    m, seed, aware, pal, level, minutes, extra, how, *way = j
     d = tempfile.mkdtemp(prefix='rwally-', dir='/tmp') + '/g'
     os.makedirs(d)
     try:
@@ -26,7 +26,9 @@ def play(j):
         for t in (0, 1, 2, 3) if pal == '她' else (0, 1):
             x += [f'-Drwbrain.buy.{t}={general.BRAIN}', f'-Drwbrain.heat.{t}=0.3', f'-Drwbrain.micro.{t}={general.HANDS}']
             x += [f'-Drwbrain.general.{t}={LEAD}', f'-Drwbrain.calm.{t}=0.3']
-            x += [f'-Drwbrain.plan.{t}=allies={how if t % 2 == aware else 0}' + (',' + extra if extra else '')]
+            new = way and way[0] and t % 2 == aware  # 比的是两种打法，不是会不会配合
+            genes = [f'allies={how if new or not way and t % 2 == aware else 0}', extra, way[0][0](t)[1] if new else '']
+            x += [f'-Drwbrain.plan.{t}=' + ','.join(filter(None, genes))] + (way[0][0](t)[0] if new else [])
         cmd = [arena.JAVA, '-Xmx1100m', '-XX:+UseSerialGC', *arena.jvm(x), '-XX:+UnlockExperimentalVMOptions', '-XX:hashCode=2']
         cmd += ['--add-opens', 'java.base/java.lang=ALL-UNNAMED', '-Drwbrain.sync=true']
         cmd += [f'-Drwbrain.teams={"0,1,2,3" if pal == "她" else "0,1"}', f'-Drwbrain.log={d}/log', *x]
@@ -77,6 +79,7 @@ def main():
     p.add_argument('--min', type=int, default=25)
     p.add_argument('--maps', default='')
     p.add_argument('--extra', default='', help='两边的她都加的数字，例如 wing=1000')
+    p.add_argument('--way', help='改成比打法：地图目录,打法册.npz,名字；一边用它，另一边是原来的她，两边都不配合队友')
     p.add_argument('--how', type=int, default=3, help='1 只看得见、不抢矿；2 打仗时也算上队友；3 还可以去会合')
     p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--cloud', type=float, default=0)
@@ -96,7 +99,7 @@ def main():
 
     def one(k):
         m, s, t = k
-        g = play((m, s, t, a.pal, a.level, a.min, a.extra, a.how))
+        g = play((m, s, t, a.pal, a.level, a.min, a.extra, 0 if way else a.how, *([way] if way else [])))
         if g.pop('error'):
             print('!! 出错', m, s, g.get('why', '')[-200:], flush=True)
             return
@@ -104,12 +107,17 @@ def main():
             f.write(json.dumps(dict(key=k, **g), ensure_ascii=False) + '\n')
             R.append(dict(key=k, **g))
 
+    way = None
+    if a.way:
+        d, book, name = a.way.split(',')
+        M, z = atlas.Map(d), np.load(book)[name]
+        way = [lambda t: (M.options(t, [z]), M.genes(z))]
     t0 = time.time()
     J = [(m, s, t) for s in range(a.first, a.first + a.seeds) for m in N for t in (0, 1)]
     general.many([k for k in J if k not in have], a.jobs, one)
     v, l = np.array([q['score'] for q in R]), np.array([q['lead'] for q in R])
     line = (
-        f'会配合的一边：{len(v)} 局，得分 {100 * v.mean():.1f}% ±{196 * v.std() / len(v) ** 0.5:.1f}；家底领先 {l.mean():+.2f} ±{1.96 * l.std() / len(l) ** 0.5:.2f}；'
+        f'{"新打法" if way else "会配合"}的一边：{len(v)} 局，得分 {100 * v.mean():.1f}% ±{196 * v.std() / len(v) ** 0.5:.1f}；家底领先 {l.mean():+.2f} ±{1.96 * l.std() / len(l) ** 0.5:.2f}；'
         f'打完的 {sum(q["done"] for q in R)}；平均 {np.mean([q["minutes"] for q in R]):.1f} 分钟；{time.time() - t0:.0f} 秒'
     )
     print(line, flush=True)
