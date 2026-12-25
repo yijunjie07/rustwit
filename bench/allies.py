@@ -16,7 +16,7 @@ LEAD = general.B + '指挥-模仿.mind'
 
 def play(j):
     """m 图；aware：0 号和 1 号里谁会配合；pal：2、3 号是谁"""
-    m, seed, aware, pal, level, minutes, extra = j
+    m, seed, aware, pal, level, minutes, extra, how = j
     d = tempfile.mkdtemp(prefix='rwally-', dir='/tmp') + '/g'
     os.makedirs(d)
     try:
@@ -26,7 +26,7 @@ def play(j):
         for t in (0, 1, 2, 3) if pal == '她' else (0, 1):
             x += [f'-Drwbrain.buy.{t}={general.BRAIN}', f'-Drwbrain.heat.{t}=0.3', f'-Drwbrain.micro.{t}={general.HANDS}']
             x += [f'-Drwbrain.general.{t}={LEAD}', f'-Drwbrain.calm.{t}=0.3']
-            x += [f'-Drwbrain.plan.{t}=allies={int(t % 2 == aware)}' + (',' + extra if extra else '')]
+            x += [f'-Drwbrain.plan.{t}=allies={how if t % 2 == aware else 0}' + (',' + extra if extra else '')]
         cmd = [arena.JAVA, '-Xmx1100m', '-XX:+UseSerialGC', *arena.jvm(x), '-XX:+UnlockExperimentalVMOptions', '-XX:hashCode=2']
         cmd += ['--add-opens', 'java.base/java.lang=ALL-UNNAMED', '-Drwbrain.sync=true']
         cmd += [f'-Drwbrain.teams={"0,1,2,3" if pal == "她" else "0,1"}', f'-Drwbrain.log={d}/log', *x]
@@ -77,6 +77,7 @@ def main():
     p.add_argument('--min', type=int, default=25)
     p.add_argument('--maps', default='')
     p.add_argument('--extra', default='', help='两边的她都加的数字，例如 wing=1000')
+    p.add_argument('--how', type=int, default=3, help='1 只看得见、不抢矿；2 打仗时也算上队友；3 还可以去会合')
     p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--cloud', type=float, default=0)
     a = p.parse_args()
@@ -95,7 +96,7 @@ def main():
 
     def one(k):
         m, s, t = k
-        g = play((m, s, t, a.pal, a.level, a.min, a.extra))
+        g = play((m, s, t, a.pal, a.level, a.min, a.extra, a.how))
         if g.pop('error'):
             print('!! 出错', m, s, g.get('why', '')[-200:], flush=True)
             return

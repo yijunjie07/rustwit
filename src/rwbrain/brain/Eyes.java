@@ -24,7 +24,7 @@ final class Eyes {
                   ferries = new ArrayList<y>(), buildings = new ArrayList<y>(), turrets = new ArrayList<y>();
     final List<Seen> visible = new ArrayList<Seen>();
     /** Do we care for our allies (Genes.allies)? Then: their fighting units, and everything else of theirs. */
-    boolean together;
+    boolean together, count;
     final List<am> friends = new ArrayList<am>(), friendly = new ArrayList<am>();
     private final Set<n> sides = new LinkedHashSet<n>();
     private void allies(am[] us, int size) {
@@ -212,8 +212,9 @@ final class Eyes {
         float p = 0;
         for (y u : army)
             if (Game.d2(u.eo, u.ep, x, y) < r * r) p += Info.power(u);
-        for (am u : friends)
-            if (Game.d2(u.eo, u.ep, x, y) < r * r) p += Info.power(u);
+        if (count)
+            for (am u : friends)
+                if (Game.d2(u.eo, u.ep, x, y) < r * r) p += Info.power(u);
         return p;
     }
     float enemyArmy() {

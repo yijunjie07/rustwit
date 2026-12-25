@@ -177,7 +177,7 @@ final class General {
     private final Map<Integer, Squad> pals = new LinkedHashMap<Integer, Squad>();
     private int met = -9999;
     private void meet(int tick) {
-        if (!b.eyes.together || tick - met < 60) return;
+        if (b.g.allies < 2.5f || tick - met < 60) return;
         met = tick;
         Map<Integer, List<am>> by = new LinkedHashMap<Integer, List<am>>();
         for (am u : b.eyes.friends) {
