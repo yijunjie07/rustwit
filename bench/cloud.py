@@ -1,4 +1,4 @@
-"""超算互联网（SCNet）帮忙打局：昆山从头打，西南从尾打，碰头就停；每打完一局就传回来。
+"""超算互联网（SCNet）帮忙打局：昆山从头打，西南从尾打，华中从中间打，碰头就停；每打完一局就传回来。
 用法：在脚本里 cloud.start(上限核时)，之后 arena.play 的对局都送到超算上。密钥只从 AK_SK_*.xlsx 里读，不存、不显示。"""
 
 import atexit, glob, gzip, hashlib, hmac, io, json, os, re, signal, socket, subprocess, sys, tarfile, threading, time, zipfile
@@ -10,8 +10,12 @@ import crew
 P = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 JRE = P + '/crew/jre-linux.tar.gz'
 JRE_SUM = '9e15835ca3451a0089aac2c3667c009bc2743b9cb15030a14c6f5ec05f8d5aaf'
-# 区域、队列、每个作业几个核（小的先交，容易排上；有几个核就同时打几局）、从哪头打。上限：昆山 128 核，西南 320 核，每边 20 个作业
-PLACES = [('昆山', 'kshdtest01', [4] * 8 + [8] * 12, 'up'), ('西南', 'cdhctest', [4] * 8 + [8] * 8 + [16] * 4, 'down')]
+# 区域、队列、每个作业几个核（小的先交，容易排上；有几个核就同时打几局）、从哪头打。上限：昆山、华中各 128 核，西南 320 核，每边 20 个作业
+PLACES = [
+    ('昆山', 'kshdtest01', [4] * 8 + [8] * 12, 'up'),
+    ('西南', 'cdhctest', [4] * 8 + [8] * 8 + [16] * 4, 'down'),
+    ('华中', 'hx1hdtest', [4] * 8 + [8] * 12, 'mid'),
+]
 SKIP = ['2*-team*', '*.sight.csv']  # 不用传回来的记录
 WEB = 'https://www.scnet.cn/ac/openapi/v2/center'
 
@@ -25,7 +29,7 @@ def say(*x):
 
 
 WORK = r'''#!/bin/bash
-# work.sh 批次目录 同时几局 up|down 第几次交
+# work.sh 批次目录 同时几局 up|down|mid 第几次交
 export R=$1 O=$3 K=$1/claim-$4 H=$(dirname "$1") W=$(mktemp -d /tmp/rw.XXXXXX); trap 'rm -rf $W' EXIT
 mkdir $W/jre $W/f; tar xzmf $H/jre.tgz -C $W/jre --strip-components=1; . $R/need.sh
 tar xzmf $H/$GAME -C $W; tar xzmf $H/$BUILD -C $W; tar xzmf $R/jobs.tgz -C $W; for x in $FILES; do cp $H/f-$x $W/f/$x; done
@@ -34,7 +38,7 @@ next() { # 领下一局：领过的总是连着的；以前打完的、别的区
   [ $SECONDS -gt 420 ] && return 1 # 作业只申请 10 分钟，容易插进空档；没打完的由后面的作业接着打
   local i k=$(ls $K | wc -l)
   while [ $k -lt $N ]; do
-    if mkdir $K/$k 2>/dev/null; then [ $O = up ] && i=$k || i=$((N-1-k)); i=$(printf %05d $i); [ -e $R/done/$i.tgz ] || grep -qs $i $R/skip || { echo $i; return 0; }; fi; k=$((k+1))
+    if mkdir $K/$k 2>/dev/null; then case $O in up) i=$k;; mid) i=$(((k+N/2)%N));; *) i=$((N-1-k));; esac; i=$(printf %05d $i); [ -e $R/done/$i.tgz ] || grep -qs $i $R/skip || { echo $i; return 0; }; fi; k=$((k+1))
   done; return 1
 }
 loop() {
