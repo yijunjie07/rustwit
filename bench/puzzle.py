@@ -31,6 +31,7 @@ def main():
     p.add_argument('--games', type=int, default=720)
     p.add_argument('--check', type=int, default=200, help='最后每种打几局')
     p.add_argument('--first', type=int, default=600000)
+    p.add_argument('--center', help='从这个点出发，不从原来的她出发')
     p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--cloud', type=float, default=0)
     a = p.parse_args()
@@ -62,16 +63,16 @@ def main():
         general.many([(r, k, z) for k, z in enumerate(Z) if k not in have], a.jobs, one)
         return [q for q in R if q['r'] == r]
 
-    size = np.r_[np.full(M.n, 3.3), np.full(M.at[2] - M.at[1], 3.8), np.full(10, 2.0), np.full(3, 0.3), np.ones(len(M.genes_))]
-    size, c = size if M.role is not None else np.r_[np.full(M.n, 3.3), np.ones(len(M.genes_))], np.zeros(M.dim)
+    size = np.ones(M.dim)  # 每个数大约多大算一步
+    size[: M.n] = 3.3
+    if M.role is not None:
+        size[M.at[1] : M.at[2]], size[M.at[2] : M.at[4]], size[M.at[4] : M.at[5]] = 3.8, 2.0, 0.3
+        size[M.at[M.where + 1] :] = 0.5
+    c = np.load(a.center)['z'].copy() if a.center else np.zeros(M.dim)
     for r in range(a.rounds):
         t0, rr = time.time(), np.random.default_rng([a.first, r])
         Z = [atlas.draw(rr, M, 18 if r == 0 else 13) for _ in range(a.games)]
-        if r:  # 围着新的地方试；分几成小队不能是负数
-            Z = [np.round(c + z, 2) for z in Z]
-            for z in Z:
-                if M.role is not None:
-                    z[M.at[4] : M.at[5]] = np.clip(z[M.at[4] : M.at[5]], 0, 0.9)
+        Z = [M.fix(np.round(c + z, 2)) for z in Z]
         G = batch(r, Z)
         # 用到目前为止所有的局，算往哪边挪更容易赢
         X, y = np.array([q['z'] for q in R if q['r'] <= r]) / size, np.array([worth(q) for q in R if q['r'] <= r])
@@ -81,14 +82,16 @@ def main():
         X = X - X.mean(0)
         g = np.linalg.solve(X.T @ X + 100 * np.eye(M.dim), X.T @ y)
         c = c + 6 * g / np.linalg.norm(g) * size
-        if M.role is not None:
-            c[M.at[4] : M.at[5]] = np.clip(c[M.at[4] : M.at[5]], 0, 0.8)
+        c = M.fix(c)
         v = np.array([q['score'] for q in G])
         say(
             f'第 {r + 1} 轮：{len(G)} 局，得分 {100 * v.mean():.1f}% ±{196 * v.std() / len(v) ** 0.5:.1f}，'
             f'赢 {(v == 1).sum()} 局，平均撑 {np.mean([q["minutes"] for q in G]):.1f} 分钟；{time.time() - t0:.0f} 秒'
         )
         np.savez(f'{a.out}/点{r + 1}.npz', z=c)
+    if M.yes:
+        k = slice(M.at[M.where + 1], M.at[M.where + 2])
+        c[k] = c[k] > 0.5
     G = batch(100, [c] * a.check + [np.zeros(M.dim)] * a.check)
     for name, lo in (('找到的打法', 0), ('照平常打', a.check)):
         q = [x for x in G if lo <= x['k'] < lo + a.check]
