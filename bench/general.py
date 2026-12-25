@@ -331,7 +331,7 @@ def learn(out, start, rounds, n, lr, curious, jobs, gate, seeds):
         past = past[-1500:] + [(g, X, [[], []], '') for g, X, _, _ in data]
         ref = referee.judge(past)
         lams = (
-            [float(open(keep).read())] if os.path.exists(keep) else [0.3]
+            [float(open(keep).read())] if os.path.exists(keep) else [0.3, 0.6]
         )  # 0.3 = 主要看接下来一分钟；1000 局时它的信号 0.34，看 0.5 只有 0.26，看 0.9 只有 0.04
         D, W, A, G = gains(data, ref, lams)
         took = torch.from_numpy(np.array([c[1] for c in D], 'i8')).to(dev)
