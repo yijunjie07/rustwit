@@ -11,7 +11,7 @@ P = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 JRE = P + '/crew/jre-linux.tar.gz'
 JRE_SUM = '9e15835ca3451a0089aac2c3667c009bc2743b9cb15030a14c6f5ec05f8d5aaf'
 # 区域、队列、每个作业几个核（小的先交，容易排上；有几个核就同时打几局）、从哪头打。上限：昆山 128 核，西南 320 核，每边 20 个作业
-PLACES = [('昆山', 'kshdtest01', [8] * 16, 'up'), ('西南', 'cdhctest', [8] * 10 + [16] * 10, 'down')]
+PLACES = [('昆山', 'kshdtest01', [4] * 8 + [8] * 12, 'up'), ('西南', 'cdhctest', [4] * 8 + [8] * 8 + [16] * 4, 'down')]
 SKIP = ['2*-team*', '*.sight.csv']  # 不用传回来的记录
 WEB = 'https://www.scnet.cn/ac/openapi/v2/center'
 
@@ -31,6 +31,7 @@ mkdir $W/jre $W/f; tar xzmf $H/jre.tgz -C $W/jre --strip-components=1; . $R/need
 tar xzmf $H/$GAME -C $W; tar xzmf $H/$BUILD -C $W; tar xzmf $R/jobs.tgz -C $W; for x in $FILES; do cp $H/f-$x $W/f/$x; done
 export N=$(ls $W/jobs | wc -l)
 next() { # 领下一局：领过的总是连着的；以前打完的、别的区域打完的都跳过
+  [ $SECONDS -gt 420 ] && return 1 # 作业只申请 10 分钟，容易插进空档；没打完的由后面的作业接着打
   local i k=$(ls $K | wc -l)
   while [ $k -lt $N ]; do
     if mkdir $K/$k 2>/dev/null; then [ $O = up ] && i=$k || i=$((N-1-k)); i=$(printf %05d $i); [ -e $R/done/$i.tgz ] || grep -qs $i $R/skip || { echo $i; return 0; }; fi; k=$((k+1))
@@ -40,7 +41,7 @@ loop() {
   local i d a x; while i=$(next); do
     d=$W/run/$i; mkdir -p $d; ln -s $W/game/* $d/; a=()
     while IFS= read -r x; do x=${x//'{D}'/$d}; x=${x//'{B}'/$W/build}; x=${x//'{F}'/$W/f}; a+=("$x"); done < $W/jobs/$i
-    (cd $d; mkdir -p log; timeout 400 $W/jre/bin/java "${a[@]}" > out.txt 2>&1; tar czf $R/done/$i.part$$-$1 $SKIP out.txt log && mv $R/done/$i.part$$-$1 $R/done/$i.tgz)
+    (cd $d; mkdir -p log; timeout 170 $W/jre/bin/java "${a[@]}" > out.txt 2>&1; tar czf $R/done/$i.part$$-$1 $SKIP out.txt log && mv $R/done/$i.part$$-$1 $R/done/$i.tgz)
     rm -rf $d
   done
 }
@@ -169,7 +170,11 @@ class Place:
         return float(r['data']) / 3600 if good(r) else None
 
     def submit(s, R, n, turn):
-        for cores in s.most[:n]:
+        """最多交 n 个：小的先交；正在排队或在跑的不重复占名额"""
+        free = list(s.most)
+        for _, c in s.jobs:
+            free.remove(c)
+        for cores in free[:n]:
             job = dict(
                 GAP_CMD_FILE=f'bash {R}/work.sh {R} {cores} {s.way} {turn}',
                 GAP_NNODE='1',
@@ -177,17 +182,17 @@ class Place:
                 GAP_SUBMIT_TYPE='cmd',
             )
             job.update(GAP_JOB_NAME='rustwit', GAP_WORK_DIR=R, GAP_QUEUE=s.queue, GAP_NPROC=str(cores), GAP_PPN='', GAP_NGPU='')
-            job.update(GAP_NDCU='', GAP_WALL_TIME='00:30:00', GAP_EXCLUSIVE='', GAP_APPNAME='BASE', GAP_MULTI_SUB='')
+            job.update(GAP_NDCU='', GAP_WALL_TIME='00:10:00', GAP_EXCLUSIVE='', GAP_APPNAME='BASE', GAP_MULTI_SUB='')
             job.update(GAP_STD_OUT_FILE=R + '/out.%j', GAP_STD_ERR_FILE=R + '/err.%j', GAP_SCHEDULER_OPT_WEB='')
             r = web('POST', s.hpc + 'apptemplates/BASIC/BASE/job', s.h, {'strJobManagerID': s.boss, 'mapAppJobInfo': job})
             if not good(r):
                 say(f'  {s.name}只交上 {len(s.jobs)} 个作业：{str(r.get("msg"))[:120]}')
                 break
-            s.jobs.append(str(r['data']))
+            s.jobs.append((str(r['data']), cores))
 
     def states(s):
         with ThreadPoolExecutor(6) as ex:
-            r = list(ex.map(lambda j: web('GET', s.hpc + 'jobs/' + j, s.h), s.jobs))
+            r = list(ex.map(lambda j: web('GET', s.hpc + 'jobs/' + j[0], s.h), s.jobs))
         return [(q.get('data') or {}).get('jobStatus') or '?' if good(q) else '?' for q in r]
 
     def busy(s, R):
@@ -203,7 +208,7 @@ class Place:
     def cancel(s):
         """只取消自己交的作业"""
         if s.jobs:
-            m = ';'.join(f'{s.boss},{s.user}:{j}:' for j in s.jobs)
+            m = ';'.join(f'{s.boss},{s.user}:{j}:' for j, _ in s.jobs)
             web('DELETE', s.hpc + 'jobs', s.h, form={'jobMethod': 5, 'strJobInfoMap': m})
         s.jobs = []
 
@@ -382,7 +387,10 @@ def batch(B):
                     if time.time() - look > 60:
                         look = time.time()
                         s = p.states()
-                        idle = 0 if new or any(q in ('statR', 'statQ', 'statH', '?') for q in s) else idle + 1
+                        p.jobs = [j for j, q in zip(p.jobs, s) if q in ('statR', 'statQ', 'statH', 'statW', 'statS', '?')]
+                        if len(p.ls(f'{p.home}/{tag}/claim-{turn}')) < len(B):  # 还有没领的局：补交
+                            p.submit(f'{p.home}/{tag}', -(-len(left) // 8) - len(p.jobs), turn)
+                        idle = 0 if new or p.jobs else idle + 1
                         if idle > 1:
                             break  # 作业都结束了，也没有新成绩
                         TALK(
