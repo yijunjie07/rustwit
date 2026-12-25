@@ -12,10 +12,12 @@ JRE = P + '/crew/jre-linux.tar.gz'
 JRE_SUM = '9e15835ca3451a0089aac2c3667c009bc2743b9cb15030a14c6f5ec05f8d5aaf'
 # 区域、队列、每个作业几个核（小的先交，容易排上；有几个核就同时打几局）、从哪头打。上限：昆山、华中各 128 核，西南 320 核，每边 20 个作业
 PLACES = [
-    ('昆山', 'kshdtest01', [4] * 8 + [8] * 12, 'up'),
-    ('西南', 'cdhctest', [4] * 8 + [8] * 8 + [16] * 4, 'down'),
-    ('华中', 'hx1hdtest', [4] * 8 + [8] * 12, 'mid'),
+    ('昆山', 'kshdtest01', [4] * 4 + [16] * 7, 'up'),
+    ('西南', 'cdhctest', [4] * 4 + [16] * 16, 'down'),
+    ('华中', 'hx1hdtest', [4] * 4 + [16] * 7, 'mid'),
 ]
+LIFE = {4: 420}  # 作业接活接到第几秒；小作业只申请 10 分钟，容易插进空档
+LONG = 1620  # 大作业排队久，排上了就多打一会儿：申请 30 分钟
 SKIP = ['2*-team*', '*.sight.csv']  # 不用传回来的记录
 WEB = 'https://www.scnet.cn/ac/openapi/v2/center'
 
@@ -29,8 +31,8 @@ def say(*x):
 
 
 WORK = r'''#!/bin/bash
-# relay.sh 同时几局 up|down|mid 哪条道：打完一批直接接下一批，不用重新排队。now-道 里写着现在打哪一批
-export O=$2 H=$(cd "$(dirname "$0")" && pwd) W=$(mktemp -d /tmp/rw.XXXXXX); trap 'rm -rf $W' EXIT
+# relay.sh 同时几局 up|down|mid 哪条道 接活到第几秒：打完一批直接接下一批，不用重新排队。now-道 里写着现在打哪一批
+export O=$2 LIFE=$4 H=$(cd "$(dirname "$0")" && pwd) W=$(mktemp -d /tmp/rw.XXXXXX); trap 'rm -rf $W' EXIT
 mkdir $W/jre $W/f; tar xzmf $H/jre.tgz -C $W/jre --strip-components=1
 take() { # 接新的一批；还是老的那批、或者没传好，就不接
   local t n; read -r t n 2>/dev/null < $H/now-$1 || return 1
@@ -44,7 +46,7 @@ take() { # 接新的一批；还是老的那批、或者没传好，就不接
   export N=$(ls $W/jobs | wc -l); [ $N -gt 0 ] && SEEN="$t $n"
 }
 next() { # 领下一局：领过的总是连着的；以前打完的、别的区域打完的都跳过
-  [ $SECONDS -gt 420 ] && return 1 # 作业只申请 10 分钟，容易插进空档；没打完的由后面的作业接着打
+  [ $SECONDS -gt $LIFE ] && return 1 # 快到点了；没打完的由后面的作业接着打
   local i k=$(ls $K 2>/dev/null | wc -l)
   while [ $k -lt $N ]; do
     [ -d $K ] || return 1 # 这一批已经收工，文件夹删了
@@ -60,7 +62,7 @@ loop() {
   done
 }
 idle=0 most=20 # 一来就没活：等 20 秒就走；打完一批：等下一批最多 75 秒
-while [ $SECONDS -lt 420 ]; do
+while [ $SECONDS -lt $LIFE ]; do
   if take $3; then echo "接 $SEEN：第 $SECONDS 秒"; for p in $(seq $1); do loop $p & done; wait; idle=0 most=75
   else [ $idle -ge $most ] && break; sleep 3; idle=$((idle+3)); fi
 done; echo "用时 $SECONDS 秒"; times
@@ -297,8 +299,10 @@ class Place:
             if c in free:
                 free.remove(c)
         for cores in free[: max(0, n)]:
+            life = LIFE.get(cores, LONG)
+            wall = -(-(life + 175) // 60)  # 最后一局最多打 170 秒
             job = dict(
-                GAP_CMD_FILE=f'bash {s.home}/{RELAY} {cores} {s.way} {LANE}',
+                GAP_CMD_FILE=f'bash {s.home}/{RELAY} {cores} {s.way} {LANE} {life}',
                 GAP_NNODE='1',
                 GAP_NODE_STRING='',
                 GAP_SUBMIT_TYPE='cmd',
@@ -311,7 +315,7 @@ class Place:
                 GAP_PPN='',
                 GAP_NGPU='',
             )
-            job.update(GAP_NDCU='', GAP_WALL_TIME='00:10:00', GAP_EXCLUSIVE='', GAP_APPNAME='BASE', GAP_MULTI_SUB='')
+            job.update(GAP_NDCU='', GAP_WALL_TIME=f'00:{wall:02d}:00', GAP_EXCLUSIVE='', GAP_APPNAME='BASE', GAP_MULTI_SUB='')
             job.update(GAP_STD_OUT_FILE=s.logs + '/out.%j', GAP_STD_ERR_FILE=s.logs + '/err.%j', GAP_SCHEDULER_OPT_WEB='')
             r = web('POST', s.hpc + 'apptemplates/BASIC/BASE/job', s.h, {'strJobManagerID': s.boss, 'mapAppJobInfo': job})
             if not good(r):
