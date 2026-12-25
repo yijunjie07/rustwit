@@ -65,16 +65,15 @@ def stage(out, name, who, W, seeds, jobs):
     R = [json.loads(l) for l in open(f)] if os.path.exists(f) else []
     done = {tuple(r['key']) for r in R}
     J = [(w, m, s, t) for w in who for m in arena.names() for s in seeds for t in (0, 1) if (w, m, s, t) not in done]
-    if J:
-        for (w, m, s, t), r in zip(J, general.many([(m, s, W[w], t) for w, m, s, t in J], jobs, one)):
+    for k in range(0, len(J), 1800):  # 每局占一个线程，一次几千局 Mac 开不了；打完一批就存
+        part = J[k : k + 1800]
+        for (w, m, s, t), r in zip(part, general.many([(m, s, W[w], t) for w, m, s, t in part], jobs, one)):
             if not r['error']:
                 R.append(dict(key=(w, m, s, t), **r))
         with open(f + '.tmp', 'w') as o:
             o.writelines(json.dumps(r) + '\n' for r in R)
         os.replace(f + '.tmp', f)
-        bad = len(J) - len(R) + len(done)
-        if bad:
-            print(f'!! {name} 有 {bad} 局出错', flush=True)
+        print(f'{name} {k + len(part)}/{len(J)} 局，能用的一共 {len(R)}', flush=True)
     return R
 
 
