@@ -131,9 +131,10 @@ def niches(T, who, n, rounds=50):
 
 def pick(T, who, n, each, floor):
     """每一堆里各取得分最高的几个：强的要，和大家不一样的也要，只有太弱的不要"""
+    who = [w for w in who if T[w][0] >= floor]  # 先去掉太弱的再分堆：乱打一气的彼此差得最远，会把堆占光
     k, r = niches(T, who, n), []
     for i in range(n):
-        r += sorted([w for w in who if k[w] == i and T[w][0] >= floor], key=lambda w: -T[w][0])[:each]
+        r += sorted([w for w in who if k[w] == i], key=lambda w: -T[w][0])[:each]
     return r, k
 
 
