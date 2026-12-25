@@ -245,9 +245,12 @@ def run(cmd, d, build):
     e = threading.Event()
     with LOCK:
         WAIT.append((time.time(), cmd, d, build, e))
+    GATE.release()  # 等成绩时让别人先准备
     e.wait()
+    GATE.acquire()
 
 
+GATE = threading.Semaphore(8)  # 同时准备或整理几局；两千个线程一起上会互相抢，准备要三分多钟，排队只要两秒
 MANY = [0]  # 这一批一共几局：到齐了一起交
 
 

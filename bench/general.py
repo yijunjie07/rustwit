@@ -238,9 +238,13 @@ HEAT = 1.0  # 练习时指挥的随机度：要多试才学得到；考试用 0.
 
 
 def many(J, jobs, play=play):
+    def one(j):
+        with cloud.GATE:
+            return play(j)
+
     cloud.MANY[0] = len(J)
     with ThreadPoolExecutor(len(J) if cloud.ALL else 64 if crew.ON else jobs) as ex:
-        return list(ex.map(play, J))
+        return list(ex.map(one if cloud.ALL else play, J))
 
 
 def gains(data, ref, lam):
