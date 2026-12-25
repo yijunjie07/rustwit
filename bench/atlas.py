@@ -5,7 +5,7 @@
 bench/atlas.py axes 目录 --src 海选目录                    找轴，存成 目录/轴.npz
 bench/atlas.py widen 目录 --old 旧目录 --src 海选目录       第二张地图：再加小队分工、新事实和几个手写的数字
 bench/atlas.py play 目录 --games 9000 --cloud inf          双方各随机抽一种打法对打，逐局存；断了用同一条命令接着打
-    --switch：每局中途换两次打法，时间随机，另存换的时候各自的处境：用来学“什么局面该换成什么打法”
+    --switch 0.6：六成的局中途换两次打法，时间随机；每局都另存那两个时刻双方的处境：用来学“什么局面该换成什么打法”
     --center 点.npz：不从原来的她出发，从这个点出发试
 bench/atlas.py fit 目录                                    画地图，并在没用过的局上检验；存 目录/地图.npz
 要用冻结的程序：RW_BUILD=…/build"""
@@ -165,12 +165,15 @@ def job(M, m, seed, plans, cuts=((), ()), brain=None):
     return m, seed, sides, 0.3, (0, 0), M.options(0, plans[0], cuts[0]) + M.options(1, plans[1], cuts[1])
 
 
-def scene(X, cuts):
-    """换打法那一刻她自己知道的处境（records 里每 30 秒一行）"""
-    if not len(X):
-        return None
-    i = [max(0, int(np.searchsorted(X[:, 0], c, side='right')) - 1) for c in cuts]
-    return [[round(float(v), 2) for v in X[k][records.H :]] if X[-1, 0] >= c - 30 else None for k, c in zip(i, cuts)]
+def scene(mine, theirs, cuts):
+    """换打法那一刻的处境（records 里每 30 秒一行）：[她自己知道的，对手自己知道的]。后一半只给裁判用，她看不到。
+    那时已经打完了就是 None"""
+    r = []
+    for c in cuts:
+        i = [int(np.searchsorted(X[:, 0], c, side='right')) - 1 for X in (mine, theirs)]
+        ok = min(i) >= 0 and min(mine[-1, 0], theirs[-1, 0]) >= c - 30
+        r.append([[round(float(v), 2) for v in X[k][records.H :]] for X, k in zip((mine, theirs), i)] if ok else None)
+    return r
 
 
 def lock(out):
@@ -182,7 +185,7 @@ def lock(out):
     return f
 
 
-def play(out, n, first, far, jobs, switch=False, center=None):
+def play(out, n, first, far, jobs, switch=0.0, center=None):
     M, N, hold, mu, box = Map(out), arena.names(), lock(out), threading.Lock(), out + '/对局.jsonl'
     done = {json.loads(l)['k'] for l in open(box) if l.endswith('\n')} if os.path.exists(box) else set()
     c = np.zeros(M.dim) if center is None else center
@@ -191,12 +194,14 @@ def play(out, n, first, far, jobs, switch=False, center=None):
         r, m = np.random.default_rng([first, k]), N[k % len(N)]
         z = [[np.round(c + draw(r, M, far), 2) for _ in range(3 if switch else 1)] for _ in (0, 1)]
         cuts = [switching(r) if switch else [] for _ in (0, 1)]
+        if switch and r.random() > switch:  # 这一局不换，从头到尾一种打法
+            z = [[p[0]] * 3 for p in z]
         g = foster.play(job(M, m, first + k, z, cuts))
         if g['error']:
             return 0
         q = dict(k=k, map=m, z=[[v.tolist() for v in p] if switch else p[0].tolist() for p in z])
         if switch:
-            q.update(cuts=cuts, scene=[scene(g['rows'][t], cuts[t]) for t in (0, 1)])
+            q.update(cuts=cuts, scene=[scene(g['rows'][t], g['rows'][1 - t], cuts[t]) for t in (0, 1)])
         q.update(win={'win': 1.0, 'loss': 0.0}.get(g['result'], 0.5), me=g['me'], go=g['go'])
         with mu, open(box, 'a') as f:
             f.write(json.dumps(q, ensure_ascii=False) + '\n')
@@ -218,7 +223,7 @@ def main():
     p.add_argument('--games', type=int, default=9000)
     p.add_argument('--first', type=int, default=300000)
     p.add_argument('--far', type=float, default=15, help='离出发点最远多少')
-    p.add_argument('--switch', action='store_true')
+    p.add_argument('--switch', type=float, default=0)
     p.add_argument('--center')
     p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--cloud', type=float, default=0)
