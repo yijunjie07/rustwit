@@ -113,7 +113,58 @@ final class Buyer {
                 c -= p[0];
         }
         for (Site s : sites) c -= s.cost;
-        return c;
+        return c - fund;
+    }
+    // ---------- saving for something big without stopping everything else ----------
+    private String big;
+    private int bigCost, bigAt, bigSeen, bigRow;
+    private double fund;
+    /** Too dear for now, and nothing else is being saved for: from now on part of the income goes there. */
+    private boolean later(Option o, int tick) {
+        if (b.g.fund <= 0 || big != null || o.cost - cash(tick) < Math.max(5, b.eyes.income()) * 8) return false;
+        big = o.key;
+        bigCost = o.cost;
+        bigAt = bigSeen = tick;
+        bigRow = goalRow;
+        fund = 0;
+        b.story.tell(tick, "边打边攒：" + big + "（" + bigCost + "），每秒留出 " + Math.round(100 * b.g.fund) + "% 的收入");
+        return true;
+    }
+    private void save(int tick, List<y> free) {
+        if (big == null) return;
+        double all = cash(tick) + fund;
+        fund = Math.max(0, Math.min(all, Math.min(bigCost, fund + b.g.fund * b.eyes.income() * (tick - bigSeen) / 60)));
+        bigSeen = tick;
+        if (tick - bigAt > 60 * 300) {
+            big = null;
+            fund = 0;
+            return;
+        }
+        if (fund < bigCost) return;
+        String want = big;
+        double had = fund;
+        big = null;
+        fund = 0;
+        for (Option o : options(tick, free))
+            if (o.key.equals(want)) {
+                if (o.cost > cash(tick) || !buy(o, tick)) break;
+                if (o.place) {
+                    float[] j = b.macro.job(o.actor.eh);
+                    int row = goalRow;
+                    goalRow = bigRow;
+                    site(o, j[0], j[1]);
+                    goalRow = row;
+                    free.remove(o.actor);
+                } else {
+                    paid(o, tick);
+                    count(o.key);
+                    done(bigRow, o.key, tick);
+                }
+                b.story.tell(tick, "攒够了：" + want);
+                return;
+            }
+        big = want; // nobody free to make it yet: keep the money ready
+        fund = had;
     }
     private boolean idle(y u, int tick) {
         Integer t = ordered.get(u.eh);
@@ -121,6 +172,7 @@ final class Buyer {
     }
     void step(int tick, List<y> free) {
         sites(tick);
+        save(tick, free);
         for (int n = 0; n < 5; n++) {
             if (goal == null && tick < think) return;
             List<Option> all = options(tick, free);
@@ -181,7 +233,12 @@ final class Buyer {
                     b.story.tell(tick, "开始攒钱：" + o.key + "（" + o.cost + "）");
                 b.macro.goal = o.key;
             }
-            if (o.cost > cash(tick)) return;
+            if (o.cost > cash(tick)) {
+                if (!later(o, tick)) return;
+                goal = null;
+                think = tick;
+                continue;
+            }
             boolean done = buy(o, tick),
                     looking = !done && o.type != null && Info.of(o.type).name.startsWith("seaFactory") && b.macro.searching();
             if (looking) return;
@@ -446,7 +503,7 @@ final class Buyer {
     private void add(
             Map<String, Option> r, String key, as t, y u, s c, int cost, boolean place, boolean front, int pool, int tick) {
         Integer w = ban.get(key);
-        if (w != null && tick < w) return;
+        if (w != null && tick < w || key.equals(big)) return;
         Option o = new Option();
         o.key = key;
         o.type = t;

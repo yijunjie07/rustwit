@@ -40,6 +40,8 @@ final class Genes {
      * enemy.
      */
     float flank = 0, forward = 0;
+    /** The share of the income laid aside for something big while everything else goes on; 0 = stop buying and wait for it. */
+    float fund = 0;
 
     static Genes of(int team) {
         Genes g = new Genes();
