@@ -18,7 +18,12 @@ def effect(M, Z):
         return Z / np.r_[np.full(M.n, 3.3), np.ones(len(M.genes_))]
     p = [Z[:, M.at[k] : M.at[k + 1]] for k in range(len(M.at) - 1)]
     share = p[4].mean(1, keepdims=True)
-    more = [p[7][:, :1] / 0.2, p[7][:, 1:] * p[6][:, 2:3]] if M.fund else []  # 爱不爱敌后，只有允许敌后建造时才算数
+    if 'ahead' in M.yes:  # 先出发只有不冻钱时才算数
+        p[6] = p[6].copy()
+        p[6][:, M.yes.index('ahead')] *= p[6][:, M.yes.index('keep')]
+    more = (
+        [p[7][:, :1] / 0.2, p[7][:, 1:2] * p[6][:, 2:3], p[7][:, 2:] / 1.5] if M.fund else []
+    )  # 爱不爱敌后，只有允许敌后建造时才算数
     return np.hstack(
         [p[0] / 3.3, p[1] * share / 1.5, p[2] / 2, p[3] * share / 0.8, p[4] / 0.27, p[5], *[2 * q for q in p[6:7]], *more]
     )
@@ -27,10 +32,11 @@ def effect(M, Z):
 def names(M):
     r = [f'轴{k + 1}' for k in range(M.n)]
     if M.role is not None:
-        f = ['左右翼', '同一侧', '离敌军主力', '敌军被缠住', '缠住时离战场', '绕哪边', '绕路'][: M.facts]
+        f = ['左右翼', '同一侧', '离敌军主力', '敌军被缠住', '缠住时离战场', '绕哪边', '绕路']
+        f = [*f, '人手已够', '人手已够×优势', '离别队远', '离别队远×优势', '进攻×优势'][: M.facts]
         r += [f'分工{k + 1}' for k in range(M.role.shape[1])] + [f + '（甲）' for f in f] + [f + '（乙）' for f in f]
         r += ['慢队分工', '快队分工', '悬浮队分工']
-    return r + [g[0] for g in M.genes_] + M.yes + (['边打边攒', '多爱敌后'] if M.fund else [])
+    return r + [g[0] for g in M.genes_] + M.yes + (['边打边攒', '多爱敌后', '厂闲还造'][: 2 + M.spare] if M.fund else [])
 
 
 def shares(cuts):
@@ -40,33 +46,54 @@ def shares(cuts):
     return np.diff(e)
 
 
-def load(outs, src=None):
+def lift(M, z, old):
+    """旧地图的点 → 新地图的点"""
+    if old.dim == M.dim:
+        return z
+    r = M.zero()
+    for k in range(old.where):  # 前面几段一一对应；新事实多出来的几样当作没有
+        n = old.at[k + 1] - old.at[k]
+        r[M.at[k] : M.at[k] + n] = z[old.at[k] : old.at[k + 1]]
+    for (g, _, step), v in zip(old.genes_, old.part(z, old.where)):
+        k = [q[0] for q in M.genes_].index(g)
+        r[M.at[M.where] + k] = v * step / M.genes_[k][2]
+    if old.yes:
+        r[M.at[M.where + 1] : M.at[M.where + 1] + len(old.yes)] = old.part(z, old.where + 1)
+    if old.fund:
+        k = old.part(z, old.where + 2)
+        r[M.at[M.where + 2] : M.at[M.where + 2] + len(k)] = k
+    return r
+
+
+def exams(M, panels):
+    """考官团的局也用上（“目录:打法册:册子用的地图”）：册子里的一个点对某个考官。考官有多强，另外单独估"""
+    for q in panels:
+        d, book, src = q.split(':')
+        old, B = atlas.Map(src), np.load(book)
+        for l in open(d + '/对局.jsonl'):
+            if l.endswith('\n'):
+                r = json.loads(l)
+                w, foe, m, _, t = r['key']
+                if w != '她' and f'{w}|{m}|{t}' not in B.files and w not in B.files:
+                    continue
+                z = old.zero() if w == '她' else B[f'{w}|{m}|{t}' if f'{w}|{m}|{t}' in B.files else w]
+                yield m, t, lift(M, z, old), foe, r['score']
+
+
+def load(outs, src=None, panels=()):
     """几张地图的局合在一起（以最后一张为准，旧地图的点换算过来）；src：再加上以前的海选（对手是原来的她）。
-    返回 地图、图名、两边起作用的量、谁赢、添乱的部分差多少、原始记录"""
-    M, rows, m, A, B, y, junk = atlas.Map(outs[-1]), [], [], [], [], [], []
-
-    def lift(z, old):
-        """旧地图的点 → 新地图的点"""
-        if old.dim == M.dim:
-            return z
-        r = np.zeros(M.dim)
-        for k in range(old.where):  # 前面几段一一对应；新事实多出来的几样当作没有
-            n = old.at[k + 1] - old.at[k]
-            r[M.at[k] : M.at[k] + n] = z[old.at[k] : old.at[k + 1]]
-        for (g, _, step), v in zip(old.genes_, old.part(z, old.where)):
-            k = [q[0] for q in M.genes_].index(g)
-            r[M.at[M.where] + k] = v * step / M.genes_[k][2]
-        if old.yes:
-            r[M.at[M.where + 1] : M.at[M.where + 1] + len(old.yes)] = old.part(z, old.where + 1)
-        return r
-
+    返回 地图、图名、两边起作用的量、谁赢、别的原因（添乱的部分差多少、是哪个考官）、原始记录"""
+    M, rows, m, A, B, y, junk, foes, met = atlas.Map(outs[-1]), [], [], [], [], [], [], [], []
     for out in outs:
         old = atlas.Map(out)
         for l in open(out + '/对局.jsonl'):
             if l.endswith('\n'):
                 q = json.loads(l)
+                if 'foe' in q:  # 对手是考官的局
+                    met.append((q['map'], q['seat'], lift(M, np.array(q['z']), old), q['foe'], q['score']))
+                    continue
                 p = q['z'] if 'cuts' in q else [[z] for z in q['z']]
-                q['plans'] = [[lift(np.array(z), old) for z in v] for v in p]
+                q['plans'] = [[lift(M, np.array(z), old) for z in v] for v in p]
                 q['part'] = [shares(c) if 'cuts' in q else [1.0] for c in q.get('cuts', [0, 0])]
                 q['z'] = [v[0] if len(v) == 1 or p[t][0] == p[t][1] else None for t, v in enumerate(q['plans'])]  # None：中途换过
                 rows.append(q)
@@ -85,22 +112,35 @@ def load(outs, src=None):
         J = np.maximum(L**2 - (P[:, : M.n] ** 2).sum(1), 0)
         for g in atlas.games(src):
             w, q, _, t = g['key']
-            z = (P[w], np.zeros(M.dim))
+            z = (P[w], M.zero())
             m.append(q)
             A.append(z[t])
             B.append(z[1 - t])
             y.append(g['score'] if t == 0 else 1 - g['score'])
             junk.append(J[w] * (1 if t == 0 else -1))
+    for q, t, z, foe, score in [*met, *exams(M, panels)]:
+        z = (z, M.zero())
+        m.append(q)
+        A.append(z[t])
+        B.append(z[1 - t])
+        y.append(score if t == 0 else 1 - score)
+        junk.append(0)
+        foes.append((foe, -1 if t == 0 else 1))
     a, b = (np.vstack([side[t], effect(M, v)]) if v else side[t] for t, v in ((0, A), (1, B)))
-    return M, np.array(m), a, b, np.array(y), np.array(junk), rows
+    who = sorted({f for f, _ in foes})
+    other = np.zeros((len(y), 1 + len(who)))
+    other[:, 0] = np.array(junk) / 100
+    for i, (f, v) in enumerate(foes, len(y) - len(foes)):
+        other[i, 1 + who.index(f)] = v
+    return M, np.array(m), a, b, np.array(y), other, rows
 
 
-def blocks(M, m, a, b, junk, maps):
+def blocks(M, m, a, b, other, maps):
     I, J = np.triu_indices(M.n, 1)
     D = (m[:, None] == np.array(maps)[None]).astype(float)
     each = lambda v: (D[:, :, None] * v[:, None]).reshape(len(a), -1)
     return {
-        '图': np.c_[D, junk / 100],
+        '图': np.c_[D, other],
         '强弱': a - b,
         '走多远': np.hstack([a**2 - b**2, a[:, I] * a[:, J] - b[:, I] * b[:, J]]),
         '看图': each(a - b),
@@ -144,14 +184,14 @@ def cross(F, y, use, lam, fold, k=4):
     return out
 
 
-def fit(out, src=None, more=()):
-    """more：以前的地图目录，局数合起来用"""
+def fit(out, src=None, more=(), panels=()):
+    """more：以前的地图目录，局数合起来用；panels：考官团的局也用上"""
     t0, L = time.time(), []
     say = lambda x: (print(x, flush=True), L.append(x))
-    M, m, a, b, y, junk, R = load([*more, out], src)
+    M, m, a, b, y, other, R = load([*more, out], src, panels)
     maps, new, fold = sorted(set(m)), len(R), rng.integers(0, 4, len(y))
-    F = blocks(M, m, a, b, junk, maps)
-    say(f'{new} 局地图上的，{len(y) - new} 局海选的')
+    F = blocks(M, m, a, b, other, maps)
+    say(f'{new} 局地图上的，{len(y) - new} 局别处的')
     lam, use, val = {q: v[0] for q, v in GRID.items()}, ['图'], np.arange(len(y)) < new  # 只在地图的局上算准不准
     base = cross(F, y, use, lam, fold)
     say(f'只知道是哪张图：每局误差 {base[val].mean():.4f}')
@@ -193,6 +233,7 @@ class Chart:
         if luck is None:
             v = np.sqrt(np.diag(np.linalg.inv(q['H'])))
             s.sd = {str(k): v[at[i] : at[i + 1]] for i, k in enumerate(q['use'])}
+        s.size, s.H, s.root = {str(k): int(n) for k, n in zip(q['use'], q['sizes'])}, q['H'], None
 
     def worth(s, Z, k=None, seat=None):
         """比原来的她强多少（对数几率）。k：第几张图，None = 九张平均；seat：坐 0 号还是 1 号位"""
@@ -208,11 +249,32 @@ class Chart:
             v = v + e @ s.W['看座位'].reshape(len(s.maps), -1)[k] * (1 if seat == 0 else -1)
         return v
 
-    def best(s, far, k=None, seat=None, tries=6, steps=250, seed=0, avoid=(), gap=0.0):
-        """离原来的她不超过 far 的地方里最强的一点。avoid、gap：主轴上离这些点至少多远，用来找“同样强但不一样”的打法"""
+    def unsure(s, Z, base, k=None, seat=None):
+        """“这几个点比 base 强多少”拿不准的程度（一倍误差）"""
+        if s.root is None:
+            s.root = np.linalg.inv(np.linalg.cholesky(s.H))
+        e, n, maps = effect(s.M, np.vstack([Z, base])), s.M.n, len(s.maps)
+        I, J = np.triu_indices(n, 1)
+        d = np.full(maps, 1 / maps) if k is None else np.eye(maps)[k]
+        each = (d[None, :, None] * e[:, None]).reshape(len(e), -1)
+        X = []
+        for q, size in s.size.items():
+            x = {'强弱': lambda: e, '走多远': lambda: np.hstack([e**2, e[:, I] * e[:, J]]), '看图': lambda: each}
+            if k is not None and seat is not None:
+                x['看座位'] = lambda: each * (1 if seat == 0 else -1)
+            X.append(x[q]() if q in x else np.zeros((len(e), size)))
+        X = np.hstack(X)
+        return np.linalg.norm((X[:-1] - X[-1]) @ s.root.T, axis=1)
+
+    def best(s, far, k=None, seat=None, tries=6, steps=250, seed=0, avoid=(), gap=0.0, center=None, doubt=0.0, start=None):
+        """离 center（默认原来的她）不超过 far 的地方里最强的一点。doubt：把拿不准的程度扣掉几倍，免得挑到只是运气好的地方。start：第一次从这里找起。
+        avoid、gap：主轴上离这些点至少多远，用来找“同样强但不一样”的打法"""
         M, r, top = s.M, np.random.default_rng(seed), (-9e9, None)
         size = np.r_[np.full(M.n, 3.3), np.ones(M.dim - M.n)]
         yes = slice(M.at[M.where + 1], M.at[M.where + 2]) if M.yes else None
+        base = M.zero() if center is None else np.asarray(center, float)
+        mid = base[: M.n]
+        good = lambda Z: s.worth(Z, k, seat) - (doubt * s.unsure(Z, base, k, seat) if doubt else 0)
         if M.role is not None:
             size[M.at[1] : M.at[4]], size[M.at[4] : M.at[5]] = 3, 0.2
 
@@ -222,7 +284,7 @@ class Chart:
                 l = np.linalg.norm(d) + 1e-9
                 if l < gap:
                     z[: M.n] = q[: M.n] + d * gap / l
-            z[: M.n] *= min(1, far / (np.linalg.norm(z[: M.n]) + 1e-9))
+            z[: M.n] = mid + (z[: M.n] - mid) * min(1, far / (np.linalg.norm(z[: M.n] - mid) + 1e-9))
             if M.role is not None:
                 z[M.at[1] : M.at[2]] *= min(1, 0.8 * far / (np.linalg.norm(z[M.at[1] : M.at[2]]) + 1e-9))
                 z[M.at[2] : M.at[4]] = np.clip(z[M.at[2] : M.at[4]], -4, 4)
@@ -231,18 +293,21 @@ class Chart:
             if M.yes:
                 z[yes] = np.clip(z[yes], 0, 1)
             if M.fund:
-                z[-2:] = np.clip(z[-2], 0, M.fund), np.clip(z[-1], -3, 3)
-            return z
+                k = M.at[M.where + 2]
+                z[k], z[k + 1 :] = np.clip(z[k], 0, M.fund), np.clip(z[k + 1 :], -3, 3)
+            return M.fix(z) if M.still else z
 
         E = np.eye(M.dim) * 1e-2
-        for _ in range(tries):
-            z = inside(r.normal(size=M.dim) * size)
+        for k_ in range(tries):
+            z = inside(np.array(start, float) if start is not None and k_ == 0 else base + r.normal(size=M.dim) * size)
             for i in range(steps):
-                g = (s.worth(z + E, k, seat) - s.worth(z - E, k, seat)) / 2e-2 * size
-                z = inside(z + g / (np.linalg.norm(g) + 1e-9) * size * 1.2 * (1 - i / steps))
+                g = (good(z + E) - good(z - E)) / 2e-2 * size
+                z = inside(
+                    z + g / (np.linalg.norm(g) + 1e-9) * size * (0.4 if start is not None and k_ == 0 else 1.2) * (1 - i / steps)
+                )
             if M.yes:
                 z[yes] = z[yes] > 0.5
-            v = s.worth(z, k, seat)[0]
+            v = good(z[None])[0]
             if v > top[0]:
                 top = v, z.copy()
         return top

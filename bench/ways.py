@@ -11,7 +11,7 @@ import numpy as np
 
 import atlas, atlas_fit, when
 
-A, C, MORE, S = 41, 38, 7, 30  # 和 Buyer.A、General.C、General.MORE、Plan.S 一样
+A, C, MORE, MOREB, S = 41, 38, 12, 2, 30  # 和 Buyer.A、General.C、General.MORE、Buyer.MORE、Plan.S 一样
 
 
 def words(d, n=3):
@@ -28,7 +28,10 @@ def write(out, M, Z, text, start, here, worth, how, mu, sd, heat, margin, every,
     for k, z in enumerate(Z):
         b += s(text[k]) + s(M.genes(z))
         w = M.whim(z)
-        buy = np.hstack([w[:123].reshape(3, A), np.full((3, 1), atlas.FACT * M.part(z, M.where + 2)[1] if M.fund else 0)])
+        buy = np.zeros((3, A + MOREB))
+        buy[:, :A] = w[:123].reshape(3, A)
+        if M.fund:
+            buy[:, A : A + 1 + M.spare] = atlas.FACT * M.part(z, M.where + 2)[1:]
         go, second = np.zeros((3, C + MORE)), np.zeros((3, C + MORE))
         go[:, :C] = second[:, :C] = w[123:].reshape(3, C)
         if M.role is not None:

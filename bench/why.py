@@ -30,7 +30,7 @@ def main():
     a = p.parse_args()
     M, q, wild = atlas.Map(a.atlas), np.load(a.book), np.load(panel.TEMPERS)
     m = [x for x in arena.names() if a.map in x][0]
-    z, t, zero = q[a.name] if a.name in q.files else q[f'{a.name}|{m}|{a.seat}'], a.seat, np.zeros(M.dim)
+    z, t, zero = q[a.name] if a.name in q.files else q[f'{a.name}|{m}|{a.seat}'], a.seat, M.zero()
     # 平常打法：性子归零；手写的数字（耐心、随机度……）一局里不能中途换，所以两种一样，比的只是“偏向哪边”
     tale, real = {}, arena.play
 

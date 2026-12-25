@@ -68,7 +68,7 @@ def main():
     if M.role is not None:
         size[M.at[1] : M.at[2]], size[M.at[2] : M.at[4]], size[M.at[4] : M.at[5]] = 3.8, 2.0, 0.3
         size[M.at[M.where + 1] :] = 0.5
-    c = np.load(a.center)['z'].copy() if a.center else np.zeros(M.dim)
+    c = np.load(a.center)['z'].copy() if a.center else M.zero()
     for r in range(a.rounds):
         t0, rr = time.time(), np.random.default_rng([a.first, r])
         Z = [atlas.draw(rr, M, 18 if r == 0 else 13) for _ in range(a.games)]
@@ -92,7 +92,7 @@ def main():
     if M.yes:
         k = slice(M.at[M.where + 1], M.at[M.where + 2])
         c[k] = c[k] > 0.5
-    G = batch(100, [c] * a.check + [np.zeros(M.dim)] * a.check)
+    G = batch(100, [c] * a.check + [M.zero()] * a.check)
     for name, lo in (('找到的打法', 0), ('照平常打', a.check)):
         q = [x for x in G if lo <= x['k'] < lo + a.check]
         v = np.array([x['score'] for x in q])
