@@ -17,6 +17,14 @@ LEAD = general.B + '指挥-模仿.mind'
 TEST = 130000  # 考试的种子，从没用过
 
 
+def scaled(w, heat):
+    """游戏里买兵的性子加在“分数 ÷ 随机度”之后，所以要跟着随机度缩放：以考试的 0.3 为准。
+    第一次小试忘了这件事，练习时性子大了 3.3 倍，练的和考的不是同一个她，白练了 8000 局"""
+    v = np.round(w, 2).astype(float)
+    v[: 3 * A] *= 0.3 / heat
+    return v
+
+
 def play(j):
     """sides：每边 (买兵的大脑, 性子或 None)；learn：哪几边的选择要拿来学；都不学就是考试，只留成绩、造什么、怎么走"""
     m, seed, sides, heat, learn = j
@@ -28,7 +36,7 @@ def play(j):
         x += [f'-Drwbrain.mind.{t}=fixed', f'-Drwbrain.buy.{t}={mind}', f'-Drwbrain.heat.{t}={heat}']
         x += [f'-Drwbrain.micro.{t}={general.HANDS}', f'-Drwbrain.general.{t}={LEAD}', f'-Drwbrain.calm.{t}=0.3']
         if w is not None:
-            v = [f'{q:.2f}' for q in w]
+            v = [f'{q:.4f}' for q in scaled(w, heat)]
             x += [f'-Drwbrain.whim.{t}=' + ','.join(v[: 3 * A]), f'-Drwbrain.urge.{t}=' + ','.join(v[3 * A :])]
     a.extra = lambda _: x
     try:
@@ -70,7 +78,7 @@ def learn(pkl, start, whim, out, seed, gate, lr=1e-4, curious=0.01, lam=0.7):
     del D, data
     gc.collect()
     W = [c[5] for c in C]
-    B = torch.from_numpy(np.round(np.load(whim), 2)[: 3 * A].reshape(3, A).astype('f4')).to(dev)
+    B = torch.from_numpy(np.round(scaled(np.load(whim), HEAT), 4)[: 3 * A].reshape(3, A).astype('f4')).to(dev)
     part = torch.from_numpy(np.searchsorted(PART, [c[0] for c in C], side='right')).to(dev)
     Z = np.clip((V - V.mean()) / (V.std() + 1e-6), -3, 3)
     Z = torch.from_numpy(((Z - Z.mean()) / Z.std()).astype('f4')).to(dev)
@@ -273,6 +281,11 @@ def main():
         if r == 1:
             for w in ids:
                 exam(w, 0)
+        elif r % 2 == 0 and r < a.rounds:
+            settle()
+            for w in ids:
+                if w not in dead:
+                    exam(w, r)
     settle()
     for w in ids:
         if w not in dead and os.path.exists(mind(w, a.rounds) + '.pt'):
