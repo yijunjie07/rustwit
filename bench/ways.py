@@ -28,7 +28,8 @@ def write(out, M, Z, text, start, here, worth, how, mu, sd, heat, margin, every,
     for k, z in enumerate(Z):
         b += s(text[k]) + s(M.genes(z))
         w = M.whim(z)
-        buy, go, second = w[:123].reshape(3, A), np.zeros((3, C + MORE)), np.zeros((3, C + MORE))
+        buy = np.hstack([w[:123].reshape(3, A), np.full((3, 1), atlas.FACT * M.part(z, M.where + 2)[1] if M.fund else 0)])
+        go, second = np.zeros((3, C + MORE)), np.zeros((3, C + MORE))
         go[:, :C] = second[:, :C] = w[123:].reshape(3, C)
         if M.role is not None:
             second[:, :C] += (M.role @ M.part(z, 1) * M.sd[123:]).reshape(3, C)

@@ -13,7 +13,7 @@ import java.util.*;
 final class Plan {
     private static final int PARTS = 3, S = Commander.NX + 2;
     private static final class Way {
-        final float[][] buy = new float[PARTS][Buyer.A], go = new float[PARTS][General.C + General.MORE],
+        final float[][] buy = new float[PARTS][Buyer.A + Buyer.MORE], go = new float[PARTS][General.C + General.MORE],
                         second = new float[PARTS][General.C + General.MORE];
         String genes, words;
         float start, worth;

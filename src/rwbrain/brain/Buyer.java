@@ -15,13 +15,15 @@ import java.util.*;
  * file of learned weights (bench/school.py).
  */
 final class Buyer {
+    /** Facts that only a temper may weigh; the net has never seen them: is it to be built behind the enemy? */
+    static final int MORE = 1;
     static final int A = 41, S = Commander.NX + 8 + Guess.K;
     private static final class Option {
         String key;
         as type;
         y actor;
         s act;
-        boolean place, front;
+        boolean place, front, far;
         int pool = -1;
         int cost;
         float[] f;
@@ -46,7 +48,9 @@ final class Buyer {
         this.b = b;
         heat = Double.parseDouble(System.getProperty("rwbrain.heat." + b.me.k, System.getProperty("rwbrain.heat", "1")));
         mania = System.getProperty("rwbrain.mania." + b.me.k, "");
-        whim = whim(System.getProperty("rwbrain.whim." + b.me.k, ""), A);
+        String w = System.getProperty("rwbrain.whim." + b.me.k, "");
+        int parts = System.getProperty("rwbrain.cuts." + b.me.k, "240,600").split(",").length + 1;
+        whim = whim(w, Math.max(A, Math.min(A + MORE, w.split(",").length / parts)));
         cuts = cuts(b.me.k, whim);
         world = new World(b);
         if (World.Mind.is(mind)) {
@@ -377,7 +381,14 @@ final class Buyer {
             o.p = q / heat;
             if (mania.length() > 0 || b.coach != null) o.p += loves(o, tick);
             float[][] way = b.plan != null ? b.plan.buy() : whim;
-            if (way != null) o.p += likes(way, b.plan != null ? b.plan.cuts : cuts, o.f, tick);
+            if (way != null) {
+                float[] f = o.f;
+                if (way[0].length > A) {
+                    f = Arrays.copyOf(f, way[0].length);
+                    f[A] = o.far ? 1 : 0;
+                }
+                o.p += likes(way, b.plan != null ? b.plan.cuts : cuts, f, tick);
+            }
             top = Math.max(top, o.p);
         }
         for (Option o : all) sum += o.p = Math.exp(o.p - top);
@@ -482,6 +493,11 @@ final class Buyer {
                 add(r, name, t, u, c, cost, place, false, -1, tick);
                 if (place && !Info.of(t).name.startsWith("seaFactory") && e.home != null)
                     add(r, name + "·前线", t, u, c, cost, true, true, -1, tick);
+                if (place && b.g.hidden > .5f && (Info.of(t).turret || Info.of(t).factory || name.startsWith("mechFactory"))
+                        && !name.startsWith("seaFactory") && behind(u, tick) != null) {
+                    add(r, name + "·敌后", t, u, c, cost, true, true, -1, tick);
+                    if (r.containsKey(name + "·敌后")) r.get(name + "·敌后").far = true;
+                }
             }
         }
         List<Option> l = new ArrayList<Option>(r.values());
@@ -489,6 +505,35 @@ final class Buyer {
         lastIdle = idle;
         lastFree = free.size();
         return l;
+    }
+    private float[] den;
+    private int denAt = -9999;
+    /**
+     * The resource pool closest to the enemy's base that is not in sight of anything we know of, and that a builder can walk to.
+     */
+    private float[] behind(y w, int tick) {
+        if (tick - denAt < 600) return den;
+        denAt = tick;
+        den = null;
+        y h = b.eyes.home;
+        if (h == null) return null;
+        float gap = Game.dist(h.eo, h.ep, b.enemyX, b.enemyY), best = Float.MAX_VALUE;
+        for (float[] p : b.macro.pools) {
+            float d = Game.dist(p[0], p[1], b.enemyX, b.enemyY);
+            if (d < 450 || d > gap * .6f || d >= best || b.eyes.danger(p[0], p[1], 450, tick) > 0
+                    || !Game.reach(b.me, w.eo, w.ep, p[0], p[1], w.h()))
+                continue;
+            boolean seen = false;
+            for (Eyes.Seen s : b.eyes.memory.values())
+                if (s.info.building && Game.d2(s.x, s.y, p[0], p[1]) < 380 * 380) {
+                    seen = true;
+                    break;
+                }
+            if (seen) continue;
+            best = d;
+            den = p;
+        }
+        return den;
     }
     /** Only needed when a choice is really made, not while saving for one. */
     private float lastIncome;
@@ -702,6 +747,7 @@ final class Buyer {
         if (!o.place) return Game.run(b.me, o.actor, o.act);
         if (o.pool >= 0) return b.macro.mine(o.actor, o.type, o.pool, tick);
         if (Info.of(o.type).name.startsWith("seaFactory")) return b.macro.placeSea(o.actor, tick);
+        if (o.far) return den != null && b.macro.placeNear(o.actor, o.type, tick, den[0], den[1], 60, 260);
         float[] c = o.front ? front() : null;
         y h = b.eyes.home;
         if (c == null) c = h == null ? new float[] {o.actor.eo, o.actor.ep} : new float[] {h.eo, h.ep};

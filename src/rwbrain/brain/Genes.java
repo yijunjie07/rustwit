@@ -42,6 +42,8 @@ final class Genes {
     float flank = 0, forward = 0;
     /** The share of the income laid aside for something big while everything else goes on; 0 = stop buying and wait for it. */
     float fund = 0;
+    /** Above 0.5: factories and turrets may also be put up near the enemy, where nobody is known to look. */
+    float hidden = 0;
 
     static Genes of(int team) {
         Genes g = new Genes();

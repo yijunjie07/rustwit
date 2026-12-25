@@ -25,6 +25,7 @@ GENES = [('wing', 2400, 0.8), ('wingRisk', 0.45, 0.6)]
 MORE_GENES = [('wing', 2400, 1.0), ('wingRisk', 0.45, 0.7), ('patience', 12, 1.0), ('reach', 120, 0.7)]
 MORE_GENES += [('squads', 5, 0.7), ('fleet', 2600, 0.8)]
 YES = ['flank', 'forward']  # 第三张地图再加：能不能绕左右翼、从离敌人最近的工厂出兵；只有要和不要
+YES4, FUND = [*YES, 'hidden'], 0.6  # 第四张再加：能不能在敌后建造，和边打边攒最多存几成收入
 SPLIT = ['splitSlow', 'splitFast', 'splitHover']  # 慢的、快的、悬浮的小队，各有几成听第二套性子
 FACT = 2.5  # 只有性子看得见的事实（General.MORE；第二张地图 5 样，第三张加“绕哪边、绕不绕”是 7 样）；它们的波动大约 0.4，乘 2.5 就和别的特征一样有分量
 
@@ -93,7 +94,8 @@ def widen(out, old, src, n=12):
         **{k: q[k] for k in q.files if k not in ('role', 'facts', 'yes')},
         role=U[:, :n],
         facts=7,
-        yes=YES,
+        yes=YES4,
+        fund=FUND,
         **step,
     )
     print(f'分工的轴 {n} 条，占走法变化的 {100 * (s[:n] ** 2).sum() / (s**2).sum():.0f}%；一共 {Map(out).dim} 个数')
@@ -101,8 +103,8 @@ def widen(out, old, src, n=12):
 
 class Map:
     """打法（一个点 z）↔ 游戏里的性子。z 依次是：
-    主轴 | 分工（第二套性子和第一套差在哪）| 第一套看新事实 | 第二套看新事实 | 各种小队分出几成 | 手写的数字 | 要不要
-    第一张地图只有主轴和手写的数字，第二张没有最后一项"""
+    主轴 | 分工（第二套性子和第一套差在哪）| 第一套看新事实 | 第二套看新事实 | 各种小队分出几成 | 手写的数字 | 要不要 | 存几成、多爱敌后
+    第一张地图只有主轴和手写的数字，第二张到手写的数字为止，第三张到“要不要”为止"""
 
     def __init__(s, out):
         q = np.load(out + '/轴.npz')
@@ -111,8 +113,9 @@ class Map:
         if 'gene' in q.files:
             s.genes_ = [(str(g), float(b), float(t)) for g, b, t in zip(q['gene'], q['base'], q['step'])]
         s.facts, s.yes = int(q['facts']) if 'facts' in q.files else 5, [str(v) for v in q['yes']] if 'yes' in q.files else []
+        s.fund = float(q['fund']) if 'fund' in q.files else 0
         more = [] if s.role is None else [s.role.shape[1], s.facts, s.facts, len(SPLIT)]
-        s.at = np.cumsum([0, s.n, *more, len(s.genes_), *([len(s.yes)] if s.yes else [])])
+        s.at = np.cumsum([0, s.n, *more, len(s.genes_), *([len(s.yes)] if s.yes else []), *([2] if s.fund else [])])
         s.where = len(more) + 1  # 手写的数字是第几段
         s.dim = int(s.at[-1])
 
@@ -126,7 +129,8 @@ class Map:
     def genes(s, z):
         r = [f'{g}={base * 2 ** (step * v):.4g}' for (g, base, step), v in zip(s.genes_, s.part(z, s.where))]
         r += [f'{g}={v:.2f}' for g, v in zip(SPLIT, s.part(z, 4))] if s.role is not None else []
-        return ','.join(r + ([f'{g}={v:.0f}' for g, v in zip(s.yes, s.part(z, s.where + 1))] if s.yes else []))
+        r += [f'{g}={v:.0f}' for g, v in zip(s.yes, s.part(z, s.where + 1))] if s.yes else []
+        return ','.join(r + ([f'fund={s.part(z, s.where + 2)[0]:.2f}'] if s.fund else []))
 
     def back(s, w):
         """性子 → 最近的点（其余都当作没改）"""
@@ -138,7 +142,7 @@ class Map:
         V = [s.whim(z) for z in plans]
         for a in [0, *edge]:
             k, p = sum(a >= c for c in cuts), (a >= 240) + (a >= 600)
-            buy += list(V[k][41 * p : 41 * (p + 1)])
+            buy += [*V[k][41 * p : 41 * (p + 1)], *([FACT * s.part(plans[k], s.where + 2)[1]] if s.fund else [])]
             u = V[k][123 + 38 * p : 123 + 38 * (p + 1)]
             if s.role is None:
                 go += list(u)
@@ -166,7 +170,9 @@ def draw(r, M, far):
         z[M.at[2] : M.at[4]] *= 2
         z[M.at[4] : M.at[5]] = r.uniform(0, 0.8, len(SPLIT)) * (r.random() < 0.75)  # 四分之一的局不分工
     if M.yes:
-        z[M.at[-2] :] = r.random(len(M.yes)) < 0.5
+        z[M.at[M.where + 1] : M.at[M.where + 2]] = r.random(len(M.yes)) < 0.5
+    if M.fund:
+        z[-2:] = r.uniform(0, M.fund) * (r.random() < 0.6), 1.5 * z[-1]
     return np.round(z, 2)
 
 

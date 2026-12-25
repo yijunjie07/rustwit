@@ -18,7 +18,10 @@ def effect(M, Z):
         return Z / np.r_[np.full(M.n, 3.3), np.ones(len(M.genes_))]
     p = [Z[:, M.at[k] : M.at[k + 1]] for k in range(len(M.at) - 1)]
     share = p[4].mean(1, keepdims=True)
-    return np.hstack([p[0] / 3.3, p[1] * share / 1.5, p[2] / 2, p[3] * share / 0.8, p[4] / 0.27, p[5], *[2 * q for q in p[6:]]])
+    more = [p[7][:, :1] / 0.2, p[7][:, 1:] * p[6][:, 2:3]] if M.fund else []  # 爱不爱敌后，只有允许敌后建造时才算数
+    return np.hstack(
+        [p[0] / 3.3, p[1] * share / 1.5, p[2] / 2, p[3] * share / 0.8, p[4] / 0.27, p[5], *[2 * q for q in p[6:7]], *more]
+    )
 
 
 def names(M):
@@ -27,7 +30,14 @@ def names(M):
         f = ['左右翼', '同一侧', '离敌军主力', '敌军被缠住', '缠住时离战场', '绕哪边', '绕路'][: M.facts]
         r += [f'分工{k + 1}' for k in range(M.role.shape[1])] + [f + '（甲）' for f in f] + [f + '（乙）' for f in f]
         r += ['慢队分工', '快队分工', '悬浮队分工']
-    return r + [g[0] for g in M.genes_] + M.yes
+    return r + [g[0] for g in M.genes_] + M.yes + (['边打边攒', '多爱敌后'] if M.fund else [])
+
+
+def shares(cuts):
+    """一局里先后用的几种打法各占多大分量：前 4 分钟占六成，4 到 10 分钟三成半，以后半成（海选数据里偏好的影响大致这样分）"""
+    at = lambda t: float(np.interp(t, [0, 240, 600, 1500], [0, 0.6, 0.95, 1]))
+    e = [0.0, *map(at, cuts), 1.0]
+    return np.diff(e)
 
 
 def load(outs, src=None):
@@ -46,6 +56,8 @@ def load(outs, src=None):
         for (g, _, step), v in zip(old.genes_, old.part(z, old.where)):
             k = [q[0] for q in M.genes_].index(g)
             r[M.at[M.where] + k] = v * step / M.genes_[k][2]
+        if old.yes:
+            r[M.at[M.where + 1] : M.at[M.where + 1] + len(old.yes)] = old.part(z, old.where + 1)
         return r
 
     for out in outs:
@@ -53,12 +65,18 @@ def load(outs, src=None):
         for l in open(out + '/对局.jsonl'):
             if l.endswith('\n'):
                 q = json.loads(l)
-                q['z'] = [lift(np.array(z), old) for z in q['z']]
+                p = q['z'] if 'cuts' in q else [[z] for z in q['z']]
+                q['plans'] = [[lift(np.array(z), old) for z in v] for v in p]
+                q['part'] = [shares(c) if 'cuts' in q else [1.0] for c in q.get('cuts', [0, 0])]
+                q['z'] = [v[0] if len(v) == 1 or p[t][0] == p[t][1] else None for t, v in enumerate(q['plans'])]  # None：中途换过
                 rows.append(q)
+    side = [[], []]
+    for t in (0, 1):  # 中途换过打法的局：几种打法起作用的量按分量加起来
+        n = [len(q['plans'][t]) for q in rows]
+        e = effect(M, [z for q in rows for z in q['plans'][t]]) * np.concatenate([q['part'][t] for q in rows])[:, None]
+        side[t] = np.add.reduceat(e, np.cumsum([0, *n[:-1]]))
     for q in rows:
         m.append(q['map'])
-        A.append(q['z'][0])
-        B.append(q['z'][1])
         y.append(q['win'])
         junk.append(0)
     if src:
@@ -73,7 +91,8 @@ def load(outs, src=None):
             B.append(z[1 - t])
             y.append(g['score'] if t == 0 else 1 - g['score'])
             junk.append(J[w] * (1 if t == 0 else -1))
-    return M, np.array(m), effect(M, A), effect(M, B), np.array(y), np.array(junk), rows
+    a, b = (np.vstack([side[t], effect(M, v)]) if v else side[t] for t, v in ((0, A), (1, B)))
+    return M, np.array(m), a, b, np.array(y), np.array(junk), rows
 
 
 def blocks(M, m, a, b, junk, maps):
@@ -193,6 +212,7 @@ class Chart:
         """离原来的她不超过 far 的地方里最强的一点。avoid、gap：主轴上离这些点至少多远，用来找“同样强但不一样”的打法"""
         M, r, top = s.M, np.random.default_rng(seed), (-9e9, None)
         size = np.r_[np.full(M.n, 3.3), np.ones(M.dim - M.n)]
+        yes = slice(M.at[M.where + 1], M.at[M.where + 2]) if M.yes else None
         if M.role is not None:
             size[M.at[1] : M.at[4]], size[M.at[4] : M.at[5]] = 3, 0.2
 
@@ -209,7 +229,9 @@ class Chart:
                 z[M.at[4] : M.at[5]] = np.clip(z[M.at[4] : M.at[5]], 0, 0.8)
             z[M.at[M.where] : M.at[M.where + 1]] = np.clip(z[M.at[M.where] : M.at[M.where + 1]], -1.5, 1.5)
             if M.yes:
-                z[M.at[-2] :] = np.clip(z[M.at[-2] :], 0, 1)
+                z[yes] = np.clip(z[yes], 0, 1)
+            if M.fund:
+                z[-2:] = np.clip(z[-2], 0, M.fund), np.clip(z[-1], -3, 3)
             return z
 
         E = np.eye(M.dim) * 1e-2
@@ -219,7 +241,7 @@ class Chart:
                 g = (s.worth(z + E, k, seat) - s.worth(z - E, k, seat)) / 2e-2 * size
                 z = inside(z + g / (np.linalg.norm(g) + 1e-9) * size * 1.2 * (1 - i / steps))
             if M.yes:
-                z[M.at[-2] :] = z[M.at[-2] :] > 0.5
+                z[yes] = z[yes] > 0.5
             v = s.worth(z, k, seat)[0]
             if v > top[0]:
                 top = v, z.copy()
