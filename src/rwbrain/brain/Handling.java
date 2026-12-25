@@ -34,6 +34,16 @@ final class Handling {
             });
     }
 
+    /** They can hit each other; and a ship only counts for tanks that have it in range already, they will not get any closer. */
+    private static boolean duel(y u, am f) {
+        Info i = Info.of(u), q = Info.of(f);
+        if (!i.hits(q) || !q.hits(i)) return false;
+        float near = i.range + 60;
+        return !q.naval || i.naval || i.hover || i.flies || Game.d2(f.eo, f.ep, u.eo, u.ep) < near * near;
+    }
+    /** Is the small net moving this unit right now? */
+    boolean holds(y u) { return minds.containsKey(u); }
+
     void step(int tick) {
         if (net == null || b.eyes.home == null) return;
         if (tick % Micro.EVERY != 0) {
@@ -59,7 +69,7 @@ final class Handling {
                 if (a != null && a > tick) continue;
                 float reach = minds.containsKey(u) ? b.g.grab + 70 : b.g.grab;
                 for (am f : armed)
-                    if (Game.d2(f.eo, f.ep, u.eo, u.ep) < reach * reach) {
+                    if (Game.d2(f.eo, f.ep, u.eo, u.ep) < reach * reach && (b.g.duel < .5f || duel(u, f))) {
                         now.add(u);
                         break;
                     }

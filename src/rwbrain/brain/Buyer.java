@@ -17,6 +17,8 @@ import java.util.*;
 final class Buyer {
     /** Facts that only a temper may weigh; the net has never seen them: is it to be built behind the enemy? */
     static final int MORE = 2;
+    /** Plain facts of a place where a turret or a factory could go. */
+    static final int P = 11;
     static final int A = 41, S = Commander.NX + 8 + Guess.K;
     private static final class Option {
         String key;
@@ -53,6 +55,7 @@ final class Buyer {
         int parts = System.getProperty("rwbrain.cuts." + b.me.k, "240,600").split(",").length + 1;
         whim = whim(w, Math.max(A, Math.min(A + MORE, w.split(",").length / parts)));
         cuts = cuts(b.me.k, whim);
+        places = whim(System.getProperty("rwbrain.site." + b.me.k, ""), P);
         world = new World(b);
         if (World.Mind.is(mind)) {
             try {
@@ -800,10 +803,53 @@ final class Buyer {
         }
         if (Info.of(o.type).name.startsWith("seaFactory")) return b.macro.placeSea(o.actor, tick);
         if (o.far) return den != null && b.macro.placeNear(o.actor, o.type, tick, den[0], den[1], 60, 260);
-        float[] c = o.front ? front() : null;
+        float[] c = o.front ? place(o.actor, front(), tick) : null;
         y h = b.eyes.home;
         if (c == null) c = h == null ? new float[] {o.actor.eo, o.actor.ep} : new float[] {h.eo, h.ep};
         return b.macro.placeNear(o.actor, o.type, tick, c[0], c[1], o.front ? 50 : 100, o.front ? b.g.frontFar : b.g.homeFar);
+    }
+    /**
+     * Where to put what is meant for the front: next to our building closest to the enemy, or, with -Drwbrain.site.N = P or 3 x P
+     * numbers, next to any mine of ours or wherever a squad is going. How much each plain fact of the place counts is learned.
+     */
+    private final float[][] places;
+    private static final int[] NEVER = {};
+    private float[] place(y w, float[] old, int tick) {
+        float[][] way = b.plan != null ? b.plan.site() : places;
+        Eyes e = b.eyes;
+        y h = e.home;
+        if (way == null || h == null) return old;
+        List<float[]> at = new ArrayList<float[]>(), ok = new ArrayList<float[]>();
+        if (old != null) at.add(new float[] {old[0], old[1], 0});
+        for (y m : e.extractors) at.add(new float[] {m.eo, m.ep, 0});
+        if (b.general != null) b.general.spots(at);
+        float span = Math.max(300, Game.dist(h.eo, h.ep, b.enemyX, b.enemyY)), dx = (b.enemyX - h.eo) / span,
+              dy = (b.enemyY - h.ep) / span, top = -1e9f;
+        List<Float> q = new ArrayList<Float>();
+        for (float[] p : at) {
+            if (!Game.reach(b.me, w.eo, w.ep, p[0], p[1], w.h())) continue;
+            float px = p[0] - h.eo, py = p[1] - h.ep, guns = 0, rich = 0, theirs = 0;
+            for (y t : e.turrets)
+                if (Game.d2(t.eo, t.ep, p[0], p[1]) < 300 * 300) guns += Info.power(t);
+            for (y t : e.buildings)
+                if (Game.d2(t.eo, t.ep, p[0], p[1]) < 300 * 300) rich += Info.of(t).cost;
+            for (Eyes.Seen s : e.memory.values())
+                if (s.info.extractor && Game.d2(s.x, s.y, p[0], p[1]) < 400 * 400) theirs++;
+            float[] f = {(px * dx + py * dy) / span, (py * dx - px * dy) / span, Game.dist(w.eo, w.ep, p[0], p[1]) / 1000,
+                    lg(e.danger(p[0], p[1], 420, tick)), lg(e.ownPower(p[0], p[1], 420)), lg(guns), lg(rich), p[2], theirs,
+                    lg(e.lostNear(p[0], p[1], 400, tick)), p == at.get(0) && old != null ? 1 : 0};
+            float v = likes(way, way.length == 1 ? NEVER : b.plan != null ? b.plan.cuts : cuts, f, tick);
+            ok.add(p);
+            q.add(v);
+            top = Math.max(top, v);
+        }
+        if (ok.isEmpty()) return old;
+        double sum = 0;
+        for (float v : q) sum += Math.exp(v - top);
+        double r = Math.random() * sum;
+        for (int k = 0; k < ok.size(); k++)
+            if ((r -= Math.exp(q.get(k) - top)) <= 0) return ok.get(k);
+        return ok.get(ok.size() - 1);
     }
     /** Our building closest to the enemy. */
     private float[] front() {

@@ -38,6 +38,8 @@ final class Genes {
      * ahead and in one when we are not; 0 = always the same number of squads.
      */
     float enough = 0;
+    /** Above 0.5: aircraft and ships are squads like the others, led by the same net, instead of by fixed rules. */
+    float one = 0;
     /** Division of labour: the share of the slow, fast and hover squads that follow a second temper; 0 = all alike. */
     float splitSlow = 0, splitFast = 0, splitHover = 0;
     /**
@@ -64,12 +66,22 @@ final class Genes {
     /** Ticks between two questions to the squads; how far a unit may stray from its squad, and from how far it joins one. */
     float ask = 60, leash = 700, joinFar = 400;
     /**
+     * Ticks before a unit that is still carrying out an order hears the same order again. The game looks for a new way each time,
+     * and an army told the same thing every 40 ticks hardly gets moving; 40 = as it always was.
+     */
+    float nag = 40;
+    /**
      * Builders at one site, from how far they come to help, how much danger they stand, seconds before a failed site is tried
      * again.
      */
     float help = 2, helpFar = 350, flee = 1, ban = 15;
     /** How far from home and from the front line buildings are put, and from how far the small net takes over a unit. */
     float homeFar = 450, frontFar = 260, grab = 360;
+    /**
+     * Above 0.5: the small net only takes over a unit that has a real opponent near, one that can hit it and that it can hit. A
+     * whole army used to stand at the shore looking at one submarine.
+     */
+    float duel = 0;
 
     static Genes of(int team) {
         Genes g = new Genes();

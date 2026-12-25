@@ -163,9 +163,11 @@ public final class Brain {
         airOnly = overWater && !hover;
     }
 
+    private static final boolean[] OMNI = {Boolean.getBoolean("rwbrain.omni.0"), Boolean.getBoolean("rwbrain.omni.1")};
     private void step(int tick) {
         if (tick < next) return;
         next = tick + 10;
+        eyes.all = OMNI[me.k & 1];
         eyes.together = g.allies > .5f;
         eyes.count = g.allies > 1.5f;
         eyes.scan(tick);

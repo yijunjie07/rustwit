@@ -14,7 +14,8 @@ final class Plan {
     private static final int PARTS = 3, S = Commander.NX + 2;
     private static final class Way {
         final float[][] buy = new float[PARTS][Buyer.A + Buyer.MORE], go = new float[PARTS][General.C + General.MORE],
-                        second = new float[PARTS][General.C + General.MORE];
+                        second = new float[PARTS][General.C + General.MORE], site = new float[PARTS][Buyer.P];
+        boolean picks; // does it choose places for turrets and factories?
         String genes, words;
         float start, worth;
         final float[] when = new float[S];
@@ -53,9 +54,10 @@ final class Plan {
                 Way w = new Way();
                 w.words = i.readUTF();
                 w.genes = i.readUTF();
-                for (float[][] t : new float[][][] {w.buy, w.go, w.second})
+                for (float[][] t : new float[][][] {w.buy, w.go, w.second, w.site})
                     for (float[] p : t)
                         for (int j = 0; j < p.length; j++) p[j] = i.readFloat();
+                for (float v : w.site[0]) w.picks |= v != 0;
                 w.start = i.readFloat();
                 for (int m = i.readInt(); m > 0; m--) {
                     String at = i.readUTF();
@@ -72,6 +74,7 @@ final class Plan {
     }
 
     float[][] buy() { return now == null ? null : now.buy; }
+    float[][] site() { return now == null || !now.picks ? null : now.site; }
     float[][] go(int role) { return now == null ? null : role == 1 ? now.second : now.go; }
 
     /** What she knows of the situation, the same numbers as in the records the ways were judged by. */

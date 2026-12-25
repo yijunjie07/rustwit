@@ -88,7 +88,11 @@ final class General {
     // ---------- between the hand-written army and the game ----------
     /** Every order to the troops passes here. Returns those that may still get it. */
     List<y> hear(List<y> us, float x, float y, boolean fight) {
-        if (speaking || Handling.OF[b.me.k] != null && Handling.OF[b.me.k].speaking) return us;
+        if (speaking) return us;
+        if (Handling.OF[b.me.k] != null && Handling.OF[b.me.k].speaking) {
+            for (y u : us) given.remove(u.eh);
+            return us;
+        }
         List<y> r = new ArrayList<y>();
         for (y u : us)
             if (where.containsKey(u.eh)) {
@@ -96,6 +100,24 @@ final class General {
                 if (!leads) r.add(u);
             } else
                 r.add(u);
+        return r;
+    }
+    /** What each unit was last told: x, y, whether to fight, when. */
+    private final Map<Long, float[]> given = new HashMap<Long, float[]>();
+    /** Those of them to whom this order is news, or who have nothing to do, or who heard it long ago. */
+    private List<y> deaf(List<y> us, float x, float y, boolean fight) {
+        if (b.g.nag <= 40) return us;
+        List<y> r = new ArrayList<y>();
+        int tick = Game.tick();
+        Handling h = Handling.OF[b.me.k];
+        for (y u : us) {
+            if (fight && h != null && h.holds(u)) continue; // it is fighting already
+            float[] g = given.get(u.eh);
+            if (g != null && g[2] > 0 == fight && Game.d2(g[0], g[1], x, y) < 80 * 80 && tick - g[3] < b.g.nag && !u.aq())
+                continue;
+            given.put(u.eh, new float[] {x, y, fight ? 1 : 0, tick});
+            r.add(u);
+        }
         return r;
     }
     void wish(y u, float x, float y, boolean fight) {
@@ -107,12 +129,31 @@ final class General {
     }
 
     // ---------- squads ----------
-    private static int kind(Info i) { return i.hover ? 2 : i.speed >= .95f ? 1 : 0; }
+    /** Slow, fast, hover; and if she leads everything: aircraft that hit the ground, ships, fighters. */
+    private static int kind(Info i) { return i.flies ? i.ground ? 3 : 5 : i.naval ? 4 : i.hover ? 2 : i.speed >= .95f ? 1 : 0; }
+    private List<y> troops() {
+        if (b.g.one < .5f) return b.eyes.army;
+        List<y> r = new ArrayList<y>(b.eyes.army);
+        r.addAll(b.eyes.air);
+        r.addAll(b.eyes.ships);
+        return r;
+    }
+    /** How dangerous a place is for this squad: for aircraft and ships only what can shoot at them counts. */
+    private float harm(Squad s, float x, float y, float r, int tick) {
+        if (s.kind < 3) return b.eyes.danger(x, y, r, tick);
+        float p = 0;
+        for (Eyes.Seen q : b.eyes.memory.values())
+            if (Game.d2(q.x, q.y, x, y) < r * r && (s.kind == 4 ? q.info.ground || q.info.deep : q.info.air))
+                p += q.info.building ? q.power : q.power * Math.max(.1f, 1 - (tick - q.tick) / 5400f);
+        return p;
+    }
     private void gather() {
         Eyes e = b.eyes;
         Set<Long> live = new HashSet<Long>();
-        for (y u : e.army) live.add(u.eh);
+        List<y> troops = troops();
+        for (y u : troops) live.add(u.eh);
         wishes.keySet().retainAll(live);
+        given.keySet().retainAll(live);
         where.keySet().retainAll(live);
         for (Iterator<Squad> it = squads.iterator(); it.hasNext();) {
             Squad s = it.next();
@@ -133,7 +174,7 @@ final class General {
         }
         foe = foe();
         float cap = b.g.enough > 0 ? Math.max(7500 / b.g.squads, b.g.enough * foe) : Math.max(7500, e.armyPower) / b.g.squads;
-        for (y u : e.army) {
+        for (y u : troops) {
             if (where.containsKey(u.eh)) continue;
             Squad best = null;
             float bd = b.g.joinFar * b.g.joinFar;
@@ -250,6 +291,14 @@ final class General {
             s.power = best;
         }
     }
+    /** Where our stronger squads are busy or going: x, y, 1. */
+    void spots(List<float[]> r) {
+        for (Squad s : squads) {
+            if (s.power < 800 || s.kind > 2) continue;
+            boolean go = s.goal != null && s.goal.type != STAY;
+            r.add(new float[] {go ? s.goal.x : s.x, go ? s.goal.y : s.y, 1});
+        }
+    }
     /** A new squad takes up the second temper as long as too little of its kind does. */
     private int role(int kind, float power) {
         float share = kind == 2 ? b.g.splitHover : kind == 1 ? b.g.splitFast : b.g.splitSlow, all = power, second = power / 2;
@@ -351,7 +400,7 @@ final class General {
                     : q.info.builder                            ? BUILDER
                     : q.info.attacks && tick - q.tick < 60 * 20 ? TROOPS
                                                                 : -1;
-            if (t < 0) continue;
+            if (t < 0 || s.kind == 5 && !q.info.flies) continue;
             int cell = t == THEIR_MINE ? 60 : 320;
             String key = t + ":" + (int) (q.x / cell) + ":" + (int) (q.y / cell);
             List<Eyes.Seen> l = near.get(key);
@@ -432,12 +481,13 @@ final class General {
                 out += o.power;
             else
                 wait += o.power;
-        float mine = e.ownPower(s.x, s.y, 420), them = seen(s.x, s.y, 480, false);
+        float mine = s.kind < 3 ? e.ownPower(s.x, s.y, 420) : s.power,
+              them = s.kind < 3 ? seen(s.x, s.y, 480, false) : harm(s, s.x, s.y, 480, tick);
         f[k++] = lg(s.power);
         f[k++] = (float) Math.log(1 + s.us.size()) / 2;
         f[k++] = hp;
         f[k++] = s.power / Math.max(1, e.armyPower);
-        f[k++] = s.kind == 1 ? 1 : 0;
+        f[k++] = s.kind == 1 || s.kind == 3 || s.kind == 5 ? 1 : 0;
         f[k++] = s.kind == 2 ? 1 : 0;
         f[k++] = far / Math.max(1, s.power);
         f[k++] = slow;
@@ -467,7 +517,7 @@ final class General {
             k = spot(f, k, o.x, o.y);
             float d = o.side == 0 ? Game.dist(o.x, o.y, s.x, s.y)
                                   : Game.dist(o.vx, o.vy, s.x, s.y) + Game.dist(o.x, o.y, o.vx, o.vy),
-                  guard = e.danger(o.x, o.y, 420, tick), friends = 0, coming = 0, way = 0;
+                  guard = harm(s, o.x, o.y, 420, tick), friends = 0, coming = 0, way = 0;
             for (Squad q : squads) {
                 if (q == s) continue;
                 if (Game.d2(q.x, q.y, o.x, o.y) < 420 * 420)
@@ -479,7 +529,7 @@ final class General {
                 if (Game.d2(q.x, q.y, o.x, o.y) < 420 * 420) friends += q.power;
             if (o.side == 0)
                 for (int i = 1; i < 4; i++)
-                    way = Math.max(way, e.danger(s.x + (o.x - s.x) * i / 4, s.y + (o.y - s.y) * i / 4, 350, tick));
+                    way = Math.max(way, harm(s, s.x + (o.x - s.x) * i / 4, s.y + (o.y - s.y) * i / 4, 350, tick));
             else
                 for (int i = 1; i < 4; i++)
                     way = Math.max(way,
@@ -785,14 +835,14 @@ final class General {
         }
         if (g.side != 0 && !g.round) {
             if (Game.d2(s.x, s.y, g.vx, g.vy) < 220 * 220) g.round = true;
-            Game.move(b.me, main, g.vx, g.vy);
-            Game.attackMove(b.me, rest, s.x, s.y);
+            Game.move(b.me, deaf(main, g.vx, g.vy, false), g.vx, g.vy);
+            Game.attackMove(b.me, deaf(rest, s.x, s.y, true), s.x, s.y);
         } else if (g.fight) {
-            Game.attackMove(b.me, main, g.x, g.y);
-            Game.attackMove(b.me, rest, s.x, s.y);
+            Game.attackMove(b.me, deaf(main, g.x, g.y, true), g.x, g.y);
+            Game.attackMove(b.me, deaf(rest, s.x, s.y, true), s.x, s.y);
         } else {
             main.addAll(rest);
-            Game.move(b.me, main, g.x, g.y);
+            Game.move(b.me, deaf(main, g.x, g.y, false), g.x, g.y);
         }
     }
 

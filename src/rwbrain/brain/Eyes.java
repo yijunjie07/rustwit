@@ -42,12 +42,14 @@ final class Eyes {
     }
     /** Allies share what they see, as they do for a human player. */
     private boolean seen(am u) {
-        if (u.d((n) me)) return true;
+        if (all || u.d((n) me)) return true;
         for (n s : sides)
             if (u.d(s)) return true;
         return false;
     }
     final LinkedHashMap<Long, Seen> memory = new LinkedHashMap<Long, Seen>();
+    /** For exams only, never in the game: what would it be worth to see everything? -Drwbrain.omni.N=true */
+    boolean all;
     int unfinished;
     float armyPower;
     y home;
@@ -86,10 +88,38 @@ final class Eyes {
         for (Iterator<Seen> it = memory.values().iterator(); it.hasNext();) {
             Seen s = it.next();
             if (s.visible) continue;
-            if (Game.visible(me, s.x, s.y) && (s.info.building || tick - s.tick > 120)
+            if (all || Game.visible(me, s.x, s.y) && (s.info.building || tick - s.tick > 120)
                     || !s.info.building && tick - s.tick > 60 * 150)
                 it.remove();
         }
+        losses(tick);
+    }
+    /** Where buildings of ours stood until not long ago: x, y, price, when they fell. */
+    private final Map<Long, float[]> stood = new LinkedHashMap<Long, float[]>();
+    private final List<float[]> gone = new ArrayList<float[]>();
+    private void losses(int tick) {
+        Set<Long> now = new HashSet<Long>();
+        for (y u : buildings) {
+            now.add(u.eh);
+            if (!stood.containsKey(u.eh)) stood.put(u.eh, new float[] {u.eo, u.ep, Info.of(u).cost, 0});
+        }
+        for (Iterator<Map.Entry<Long, float[]>> i = stood.entrySet().iterator(); i.hasNext();) {
+            Map.Entry<Long, float[]> s = i.next();
+            if (now.contains(s.getKey())) continue;
+            float[] p = s.getValue();
+            boolean still = false; // an upgrade may put a new building in the same place
+            for (y u : buildings) still |= Game.d2(u.eo, u.ep, p[0], p[1]) < 30 * 30;
+            p[3] = tick;
+            if (!still) gone.add(p);
+            i.remove();
+        }
+        while (!gone.isEmpty() && tick - gone.get(0)[3] > 7200) gone.remove(0);
+    }
+    float lostNear(float x, float y, float r, int tick) {
+        float p = 0;
+        for (float[] g : gone)
+            if (Game.d2(g[0], g[1], x, y) < r * r) p += g[2] * (1 - (tick - g[3]) / 7200f);
+        return p;
     }
 
     private double had = -1, earned;

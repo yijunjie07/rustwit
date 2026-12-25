@@ -100,7 +100,7 @@ public final class Arena {
                 track(t0, t1, tick);
                 Deeds.watch(tick);
             }
-            if (WATCH && tick % 1800 == 0) watch(tick);
+            if (WATCH > 0 && tick % (60 * WATCH) == 0) watch(tick);
             if (tick <= TRACE)
                 System.out.println("T " + tick + " " + Long.toHexString(hash(t0, t1)) + " " + t0.o + " " + t1.o
                         + " n=" + am.bE.size() + " " + Thread.activeCount());
@@ -172,15 +172,29 @@ public final class Arena {
             System.out.println("STAT " + e.getKey() + " " + e.getValue()[0] + " " + e.getValue()[1]);
     }
 
-    /** -Drwbrain.watch=true: every half minute, where everything stands (to look into one game, bench/where.py). */
-    private static final boolean WATCH = Boolean.getBoolean("rwbrain.watch");
+    /** -Drwbrain.watch=5: every 5 seconds, where everything stands (to look into one game, bench/where.py). */
+    private static final int WATCH = Integer.getInteger("rwbrain.watch", 0);
     private static void watch(int tick) {
+        if (tick == 60 * WATCH) ground();
         am[] us = am.bE.a();
         for (int i = 0; i < am.bE.size(); i++) {
             am u = us[i];
             if (u != null && u.bX != null && u.bX.k >= 0 && !u.bV && !u.u())
                 System.out.println("WATCH " + tick / 60 + " " + u.bX.k + " " + u.eh + " " + u.r().i() + " " + u.r().c() + " "
                         + (u.r().j() ? "b" : "u") + " " + (int) u.eo + " " + (int) u.ep + " " + (int) (100 * u.cu / u.cv));
+        }
+    }
+
+    /** The map itself, one letter for 40 x 40: land, water, or neither. */
+    private static void ground() {
+        com.corrodinggames.rts.game.b.b m = l.B().bL;
+        com.corrodinggames.rts.game.units.ao land = com.corrodinggames.rts.game.units.ao.valueOf("LAND"),
+                                             water = com.corrodinggames.rts.game.units.ao.valueOf("WATER");
+        com.corrodinggames.rts.game.a.a t = (com.corrodinggames.rts.game.a.a) n.k(1);
+        for (int y = 20; y < m.D * m.o; y += 40) {
+            StringBuilder s = new StringBuilder("GROUND ");
+            for (int x = 20; x < m.C * m.n; x += 40) s.append(t.a(x, y, x, y, land) ? '.' : t.a(x, y, x, y, water) ? '~' : '#');
+            System.out.println(s);
         }
     }
 
