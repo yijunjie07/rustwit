@@ -47,6 +47,7 @@ public final class Deeds {
         if (FATES) {
             mark(a.eh)[0] += worth;
             mark(v.eh)[1] += worth;
+            shot(a, v, worth);
         }
     }
     /** -Drwbrain.fates: who dealt and who lost how much, every five seconds (bench/squads.py adds it up per squad). */
@@ -54,6 +55,24 @@ public final class Deeds {
     private static final Map<Long, double[]> CELLS = new LinkedHashMap<Long, double[]>();
     private static final StringBuilder HITS = new StringBuilder();
     private static int now, cell;
+    /** Who brought down whom, and who helped: second, team, id, type and cost of the lost one, then shooter:percent for each. */
+    private static final Map<am, Map<Long, Double>> WOUNDS = new HashMap<am, Map<Long, Double>>();
+    private static final StringBuilder KILLS = new StringBuilder();
+    private static void shot(am a, am v, double worth) {
+        Map<Long, Double> m = WOUNDS.get(v);
+        if (m == null) WOUNDS.put(v, m = new TreeMap<Long, Double>());
+        Double c = m.get(a.eh);
+        m.put(a.eh, c == null ? worth : c + worth);
+        if (v.cu > 0) return;
+        WOUNDS.remove(v);
+        double all = 0;
+        for (double q : m.values()) all += q;
+        KILLS.append(now / 60).append(',').append(v.bX.k).append(',').append(v.eh).append(',').append(v.r().i()).append(',');
+        KILLS.append(v.r().c()).append(',');
+        for (Map.Entry<Long, Double> e : m.entrySet())
+            KILLS.append(e.getKey()).append(':').append(Math.round(100 * e.getValue() / Math.max(1e-9, all))).append(' ');
+        KILLS.append('\n');
+    }
     private static double[] mark(long id) {
         if (now / 300 != cell) flush();
         double[] c = CELLS.get(id);
@@ -106,6 +125,16 @@ public final class Deeds {
         flush();
         o = new PrintWriter(new OutputStreamWriter(new FileOutputStream(new File(dir, "hits.csv")), "UTF-8"));
         o.print(HITS);
+        o.close();
+        o = new PrintWriter(new OutputStreamWriter(new FileOutputStream(new File(dir, "kills.csv")), "UTF-8"));
+        o.print(KILLS);
+        o.close();
+        o = new PrintWriter(new OutputStreamWriter(new FileOutputStream(new File(dir, "units.csv")), "UTF-8"));
+        for (Map.Entry<am, Life> e : ALL.entrySet()) {
+            Life l = e.getValue();
+            o.println(e.getKey().eh + "," + l.team + "," + l.type + "," + l.cost + "," + l.born / 60 + ","
+                    + (l.died < 0 ? -1 : l.died / 60) + "," + Math.round(l.dealt));
+        }
         o.close();
     }
 }
