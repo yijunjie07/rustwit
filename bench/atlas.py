@@ -136,6 +136,16 @@ class Map:
         """性子 → 最近的点（其余都当作没改）"""
         return np.r_[s.Q.T @ (np.asarray(w, float) / s.sd), np.zeros(s.dim - s.n)]
 
+    def fix(s, z):
+        """从别的点出发试的时候，有些数不能超出范围：小队分出几成、要不要、存几成"""
+        if s.role is not None:
+            z[s.at[4] : s.at[5]] = np.clip(z[s.at[4] : s.at[5]], 0, 0.9)
+        if s.yes:
+            z[s.at[s.where + 1] : s.at[s.where + 2]] = np.clip(z[s.at[s.where + 1] : s.at[s.where + 2]], 0, 1)
+        if s.fund:
+            z[-2] = np.clip(z[-2], 0, s.fund)
+        return z
+
     def options(s, t, plans, cuts=()):
         """第 t 边先后用几种打法 → 游戏参数。性子本来分三段（4 分钟、10 分钟换段），和换打法的时间合在一起切开"""
         edge, buy, go, go2 = sorted({240, 600, *cuts}), [], [], []
@@ -215,7 +225,7 @@ def play(out, n, first, far, jobs, switch=0.0, center=None):
 
     def one(k):
         r, m = np.random.default_rng([first, k]), N[k % len(N)]
-        z = [[np.round(c + draw(r, M, far), 2) for _ in range(3 if switch else 1)] for _ in (0, 1)]
+        z = [[M.fix(np.round(c + draw(r, M, far), 2)) for _ in range(3 if switch else 1)] for _ in (0, 1)]
         cuts = [switching(r) if switch else [] for _ in (0, 1)]
         if switch and r.random() > switch:  # 这一局不换，从头到尾一种打法
             z = [[p[0]] * 3 for p in z]

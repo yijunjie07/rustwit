@@ -3,7 +3,7 @@
 用法：bench/ways.py 输出.ways --atlas 地图目录 --book 打法册.npz [--only 名字,名字] [--when 换打法目录] [--heat 0.02] [--margin 0.03] [--every 60]
 heat：几种打法差不多好时有多随便挑（胜率差多少才算差很多）；margin：预计能多赢这么多才换打法；没有 --when 就开局挑一次，不再换"""
 
-import argparse, json, os, struct, sys
+import argparse, os, struct, sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -49,6 +49,7 @@ def main():
     p.add_argument('--atlas', required=True)
     p.add_argument('--book', required=True)
     p.add_argument('--only')
+    p.add_argument('--old', help='以前的地图，逗号隔开：只用来写解说')
     p.add_argument('--when')
     p.add_argument('--heat', type=float, default=0.02)
     p.add_argument('--margin', type=float, default=0.03)
@@ -70,9 +71,7 @@ def main():
         how, mu, sd = E @ v[2 * n :].reshape(n, S), w['mid_mu'], w['mid_sd']
     else:
         margin = 9e9  # 不知道什么时候该换，就不换
-    R = [json.loads(l) for l in open(a.atlas + '/对局.jsonl') if l.endswith('\n')]
-    R = [dict(r, z=[p[0] for p in r['z']]) if 'cuts' in r else r for r in R if 'cuts' not in r or r['z'][0][0] == r['z'][0][1]]
-    H = atlas_fit.habits(R, M.dim)
+    H = atlas_fit.habits(a.old.split(',') + [a.atlas] if a.old else [a.atlas])
     write(a.out, M, Z, [words(z @ H) for z in Z], start, here, worth, how, mu, sd, a.heat, margin, a.every)
     for k, z in zip(names, Z):
         print(f'{k}：{words(z @ H)}')

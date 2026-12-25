@@ -248,8 +248,10 @@ class Chart:
         return top
 
 
-def habits(R, dim):
-    """打法 → 行为：每个方向让她多做什么、少做什么（每局的波动为 1）"""
+def habits(outs):
+    """打法 → 行为：每个方向让她多做什么、少做什么（每局的波动为 1）。只看从头到尾一种打法的局"""
+    M, *_, R = load(outs)
+    R, dim = [r for r in R if r['z'][0] is not None and r['z'][1] is not None], M.dim
     Z, n = np.array([z for r in R for z in r['z']]), max(len(q) for r in R[:50] for q in r['me'] if q)
     Y = np.array([(r['me'][t] or [np.nan] * n) + (r['go'][t] or [np.nan] * 43) for r in R for t in (0, 1)], float)
     where = collections.defaultdict(list)
