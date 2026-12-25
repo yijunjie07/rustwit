@@ -3,6 +3,7 @@
 bench/squads.py play 目录 --games 2000 --cloud inf   她打自己，另外记下每个小队每次下令后打掉多少、损失多少
 bench/squads.py check 目录                           先看换命令能不能改变小队的战绩，再看对小队好的命令对全军是不是也好
 bench/squads.py learn 目录                           用这些局练一轮，每过一遍存一版：目录/练N.mind
+bench/squads.py drift 目录 --new 新.mind                 跑偏没有：同一批局面，新版和起点各会派小队去哪里
 bench/squads.py exam 新.mind[,更新.mind] --cloud inf    考试：对手写指挥，对起点
 play 要用带记录功能的程序：RW_BUILD=…/build"""
 
@@ -276,15 +277,62 @@ def learn(out, mind, window, far, trust=0.4, lr=1e-4, curious=0.01):
             break
 
 
+def drift(out, mind, new, n=40000, heat=0.3):
+    """同一批局面，两版各会怎么选（按考试的随机度）。只挑便宜仗、不占矿、全挤在一起，这里都看得出来"""
+    import torch
+    from whose import DEV
+
+    with open(sorted(glob.glob(out + '/局*.pkl'))[0], 'rb') as f:
+        data = pickle.load(f)[::8]  # 每 8 局取 1 局，各张图都有
+    D = [c for _, _, R, _ in data for q, _ in R for c in q]
+    W = [w for _, _, R, _ in data for _, q in R for w in q]
+    del data
+    keep = np.random.default_rng(3).permutation(len(D))[:n]
+    D, W = [D[k] for k in keep], [W[k] for k in keep]
+    T, share, extra = general.TYPES, [], []
+    for f in (mind, new):
+        net = grand.build(96, 3, S=general.S, A=general.C).to(DEV)
+        net.load_state_dict(torch.load(f + '.pt', map_location=DEV)['net'])
+        sums, more = torch.zeros(T, device=DEV), torch.zeros(6, device=DEV)
+        with torch.no_grad():
+            for i in grand.batches(D, W, np.arange(len(D)), 2048):
+                g, k, x, c, m, _ = general.tensors([D[q] for q in i], [W[q] for q in i], DEV)
+                p = torch.softmax(net(g, k, x, c, m)[0] / heat, 1)
+                sums += (p[..., None] * c[..., :T]).sum((0, 1))
+                see = [T, T + 5, T + 7, T + 11, general.SAME]  # 打过去、多远、敌我对比、那里已有的友军、和原来一样
+                more[:5] += (p[..., None] * c[..., see]).sum((0, 1))
+                more[5] += p.max(1).values.sum()
+        share.append(100 * (sums / sums.sum()).cpu().numpy())
+        extra.append((more / len(D)).cpu().numpy())
+    print(f'{len(D)} 个局面，随机度 {heat}\n去哪里        起点     新版     变化')
+    for k in np.argsort(-share[0]):
+        a, b = share[0][k], share[1][k]
+        print(
+            f'  {general.KINDS[k]:　<5} {a:6.1f}% {b:6.1f}%  {b - a:+6.1f}{"  ← 变化大" if abs(b - a) > 5 or b < a / 2 and a > 1 else ""}'
+        )
+    for k, w in enumerate(
+        (
+            '打过去（不是只走过去）',
+            '平均走多远（千）',
+            '那里敌人是自己几倍',
+            '那里的友军（对数）',
+            '不改主意',
+            '最有把握的那个选择',
+        )
+    ):
+        print(f'  {w}：{extra[0][k]:.2f} → {extra[1][k]:.2f}')
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('what', choices=['play', 'check', 'learn', 'exam'])
+    p.add_argument('what', choices=['play', 'check', 'learn', 'drift', 'exam'])
     p.add_argument('out')
     p.add_argument('--mind', default=general.B + '指挥-模仿.mind')
     p.add_argument('--games', type=int, default=2000)
     p.add_argument('--hold', type=int, default=8)
     p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--part', type=float, default=0.5, help='check 时抽几成命令')
+    p.add_argument('--new', help='drift：新版')
     p.add_argument('--window', type=int, default=30, choices=WINDOWS, help='learn：看小队下令后多少秒')
     p.add_argument('--far', type=float, default=0.05, help='learn：改动超过这么多就停')
     p.add_argument('--seeds', type=int, default=23)
@@ -299,6 +347,8 @@ def main():
         play(a.out, a.games, a.mind, a.jobs)
     elif a.what == 'check':
         check(a.out, a.mind, a.part)
+    elif a.what == 'drift':
+        drift(a.out, a.mind, a.new)
     elif a.what == 'learn':
         learn(a.out, a.mind, a.window, a.far)
     else:

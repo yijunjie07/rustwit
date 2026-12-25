@@ -155,6 +155,7 @@ def tensors(ch, W, dev):
     )
 
 
+TYPES = 11
 KINDS = '回家 我的矿 空矿 敌矿 敌老家 敌建筑 敌工厂 敌工人 敌军 会合 不动'.split()
 
 
