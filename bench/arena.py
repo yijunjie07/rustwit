@@ -106,6 +106,12 @@ def play(job):
     return g
 
 
+def rich(stat):
+    """打完时双方家底差多少（对数，0 号位减 1 号位）：打不出胜负的局也能看出谁占优"""
+    w = [500.0 + sum(c * (b - x) for t, _, c, _, b, x in stat if t == k) for k in (0, 1)]
+    return round(math.log(max(w[0], 1) / max(w[1], 1)), 2)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--level', default='0')

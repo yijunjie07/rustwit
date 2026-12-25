@@ -116,6 +116,23 @@ def widen(out, old, src, n=12, screen=False, extra=None):
     print(f'分工的轴 {n} 条，占走法变化的 {100 * (s[:n] ** 2).sum() / (s**2).sum():.0f}%；一共 {Map(out).dim} 个数')
 
 
+def kinds(out, old):
+    """给大图用的地图：再加三条轴，整局多爱飞机、多爱船、多爱悬浮；以前的轴是从 9 张小图上找的，几乎不会碰这些"""
+    q = np.load(old + '/轴.npz')
+    Q = q['axes']
+    for facts in ((20, 10), (21, 11), (22,)):  # Buyer.facts 里的第几样：会飞的和空军厂、船和船厂、悬浮的
+        v = np.zeros(len(Q))
+        for p in range(3):
+            v[[41 * p + f for f in facts]] = 1
+        v -= Q @ (Q.T @ v)
+        Q = np.c_[Q, v / np.linalg.norm(v)]
+    more = {k: q[k] for k in q.files if k not in ('axes', 'yes', 'sites')}
+    more['yes'] = [str(v) for v in q['yes']] + [v for v in ('one', 'duel') if v not in q['yes']]
+    os.makedirs(out, exist_ok=True)
+    np.savez(out + '/轴.npz', axes=Q, sites=SITE, **more)
+    print(f'{Q.shape[1]} 条主轴，一共 {Map(out).dim} 个数')
+
+
 def grow(out, old, src, n=8):
     """下一张地图。新的轴只管 10 分钟以后：以前的轴都是整局一起动的，而多数局到不了那么晚，后期的偏好几乎没练过"""
     q, G = np.load(old + '/轴.npz'), [g for g in games(src) if g.get('go')]
@@ -137,8 +154,7 @@ def grow(out, old, src, n=8):
     else:
         more.update(base=q['base'], step=q['step'], rest=q['rest'])
     more = {'rest': rest, **more}
-    more['yes'] = [str(v) for v in q['yes']] + [v for v in ('keep', 'ahead', 'one') if v not in q['yes']]
-    more['sites'] = SITE
+    more['yes'] = [str(v) for v in q['yes']] + [v for v in ('keep', 'ahead') if v not in q['yes']]
     np.savez(out + '/轴.npz', axes=Q, gene=gene, facts=12, spare=1, still=['flank', 'hidden', 'forward', 'fund'], **more)
     print(f'{Q.shape[1]} 条主轴，一共 {Map(out).dim} 个数')
 

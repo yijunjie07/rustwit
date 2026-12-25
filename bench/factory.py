@@ -36,12 +36,6 @@ def draw(P, n, seed):
     return out
 
 
-def rich(stat):
-    """打完时双方家底差多少（对数，0 号位减 1 号位）：打不出胜负的局也能看出谁占优"""
-    w = [500.0 + sum(c * (b - x) for t, _, c, _, b, x in stat if t == k) for k in (0, 1)]
-    return round(float(np.log(max(w[0], 1) / max(w[1], 1))), 2)
-
-
 def spot(side, i, j):
     """给一方的参数加上“坐哪两个出生点”"""
     return side[0] + [f'-Drwbrain.spots={i},{j}'], side[1]
