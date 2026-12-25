@@ -33,6 +33,11 @@ final class Genes {
     float patience = 12, reach = 120;
     /** Into about how many squads the land army splits, and how strong the ships must be before they leave the dock. */
     float squads = 5, fleet = 2600;
+    /**
+     * How many times everything the enemy has on land one squad should be worth, so that we go in many ways when we are far
+     * ahead and in one when we are not; 0 = always the same number of squads.
+     */
+    float enough = 0;
     /** Division of labour: the share of the slow, fast and hover squads that follow a second temper; 0 = all alike. */
     float splitSlow = 0, splitFast = 0, splitHover = 0;
     /**
@@ -42,6 +47,13 @@ final class Genes {
     float flank = 0, forward = 0;
     /** The share of the income laid aside for something big while everything else goes on; 0 = stop buying and wait for it. */
     float fund = 0;
+    /**
+     * Above 0.5: for a building that a worker is still walking to, only the money is kept that the mines will not have made by
+     * the time it gets there; 0 = its whole price, although the game takes it only on arrival.
+     */
+    float keep = 0;
+    /** Above 0.5, and only with keep: a worker sets out for a free pool as soon as the money will be there when it arrives. */
+    float ahead = 0;
     /** Above 0.5: factories and turrets may also be put up near the enemy, where nobody is known to look. */
     float hidden = 0;
     /** 1: see what our allies have and see, and leave their mines alone; 2: also count on them in a fight; 3: also join them. */

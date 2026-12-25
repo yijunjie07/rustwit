@@ -100,6 +100,7 @@ public final class Arena {
                 track(t0, t1, tick);
                 Deeds.watch(tick);
             }
+            if (WATCH && tick % 1800 == 0) watch(tick);
             if (tick <= TRACE)
                 System.out.println("T " + tick + " " + Long.toHexString(hash(t0, t1)) + " " + t0.o + " " + t1.o
                         + " n=" + am.bE.size() + " " + Thread.activeCount());
@@ -169,6 +170,18 @@ public final class Arena {
         }
         for (java.util.Map.Entry<String, int[]> e : m.entrySet())
             System.out.println("STAT " + e.getKey() + " " + e.getValue()[0] + " " + e.getValue()[1]);
+    }
+
+    /** -Drwbrain.watch=true: every half minute, where everything stands (to look into one game, bench/where.py). */
+    private static final boolean WATCH = Boolean.getBoolean("rwbrain.watch");
+    private static void watch(int tick) {
+        am[] us = am.bE.a();
+        for (int i = 0; i < am.bE.size(); i++) {
+            am u = us[i];
+            if (u != null && u.bX != null && u.bX.k >= 0 && !u.bV && !u.u())
+                System.out.println("WATCH " + tick / 60 + " " + u.bX.k + " " + u.eh + " " + u.r().i() + " " + u.r().c() + " "
+                        + (u.r().j() ? "b" : "u") + " " + (int) u.eo + " " + (int) u.ep + " " + (int) (100 * u.cu / u.cv));
+        }
     }
 
     static final int TRACE = Integer.getInteger("rwbrain.trace", 0);

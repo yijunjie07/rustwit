@@ -109,9 +109,11 @@ final class Game {
     }
 
     static boolean canPlace(a me, as type, float x, float y) { return com.corrodinggames.rts.game.units.d.d.a(type, x, y, me); }
+    /** The next order to build may be given before the money for it is there: the game only wants it when the worker arrives. */
+    static boolean early;
     static boolean build(a me, y builder, as type, float x, float y) {
         s act = builder.a(type, true);
-        if (act == null || !act.b(builder) || !act.a((am) builder, false)) return false;
+        if (act == null || !act.b(builder) || (early ? act.g(builder) : !act.a((am) builder, false))) return false;
         before(me);
         saw(me, builder, type, true, x, y);
         e c = order(me, Collections.singletonList(builder));

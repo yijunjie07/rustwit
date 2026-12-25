@@ -16,7 +16,7 @@ final class General {
     static final General[] OF = new General[128];
     static final int G = 26, C = 38, S = Commander.NX + G, MOST = 90;
     /** Facts that only a temper may weigh; the net has never seen them. */
-    static final int MORE = 7;
+    static final int MORE = 12;
     private static final int HOME = 0, MINE = 1, POOL = 2, THEIR_MINE = 3, BASE = 4, BUILDING = 5, FACTORY = 6, BUILDER = 7,
                              TROOPS = 8, SQUAD = 9, STAY = 10, TYPES = 11;
     private static final class Squad {
@@ -30,7 +30,7 @@ final class General {
     private static final class Option {
         int type, age, side; // side: around the left (-1), the right (1), straight (0)
         boolean fight, seen, round; // round: the way point is behind us
-        float x, y, worth, vx, vy;
+        float x, y, worth, vx, vy, guard;
         Squad squad;
         float[] f, more;
         double p;
@@ -131,7 +131,8 @@ final class General {
                 }
             }
         }
-        float cap = Math.max(7500, e.armyPower) / b.g.squads;
+        foe = foe();
+        float cap = b.g.enough > 0 ? Math.max(7500 / b.g.squads, b.g.enough * foe) : Math.max(7500, e.armyPower) / b.g.squads;
         for (y u : e.army) {
             if (where.containsKey(u.eh)) continue;
             Squad best = null;
@@ -168,10 +169,47 @@ final class General {
                 squads.remove(k);
                 middle(p);
             }
+        if (b.g.enough > 0) halve(cap);
         for (Squad s : squads)
             if (s.goal != null && s.goal.squad != null
                     && (s.goal.squad == s || !squads.contains(s.goal.squad) && !pals.containsValue(s.goal.squad)))
                 s.goal = null;
+    }
+    private float foe;
+    /** Everything the enemy has on land, as far as it is remembered, or guessed from what was seen. */
+    private float foe() {
+        float g = 0;
+        for (int k = 0; k < 4; k++) g += 500 * ((float) Math.exp(b.guess.now[k]) - 1);
+        return Math.max(b.eyes.enemyLand(), .85f * g);
+    }
+    /** A squad worth far more than it has to be becomes two, a left and a right one; the new one gets a goal of its own. */
+    private void halve(float cap) {
+        for (int i = squads.size() - 1; i >= 0; i--) {
+            final Squad s = squads.get(i);
+            if (s.power < cap * 1.5f || s.us.size() < 6) continue;
+            final float ax = (s.goal == null ? b.enemyX : s.goal.x) - s.x, ay = (s.goal == null ? b.enemyY : s.goal.y) - s.y;
+            List<y> l = new ArrayList<y>(s.us);
+            Collections.sort(l, new Comparator<y>() {
+                public int compare(y p, y q) {
+                    int c = Float.compare((p.ep - s.y) * ax - (p.eo - s.x) * ay, (q.ep - s.y) * ax - (q.eo - s.x) * ay);
+                    return c != 0 ? c : Long.compare(p.eh, q.eh);
+                }
+            });
+            Squad q = new Squad();
+            q.kind = s.kind;
+            q.role = s.role;
+            float half = 0, all = s.power;
+            for (y u : l) {
+                if (half >= all / 2) break;
+                half += Info.power(u);
+                s.us.remove(u);
+                q.us.add(u);
+                where.put(u.eh, q);
+            }
+            squads.add(q);
+            middle(s);
+            middle(q);
+        }
     }
     /** The main body of each ally's army, as one more squad that could be joined. */
     private final Map<Integer, Squad> pals = new LinkedHashMap<Integer, Squad>();
@@ -447,6 +485,7 @@ final class General {
                     way = Math.max(way,
                             i < 3 ? e.danger(s.x + (o.vx - s.x) * i / 2, s.y + (o.vy - s.y) * i / 2, 350, tick)
                                   : e.danger((o.x + o.vx) / 2, (o.y + o.vy) / 2, 350, tick));
+            o.guard = guard;
             f[k++] = d / 1000;
             f[k++] = lg(guard);
             f[k++] = Math.min(4, guard / Math.max(1, s.power));
@@ -477,7 +516,8 @@ final class General {
     /**
      * Left or right of the straight way to the enemy; the same, seen from this squad's own side; how far their known mobile force
      * is from there, on average; how much of it is busy with our other squads; that, times how far away from there; around which
-     * side it goes, and whether it goes around at all.
+     * side it goes, and whether it goes around at all; how many more of ours are there or on the way than the guards call for;
+     * how far it is from where our other squads are busy; both again, times how far ahead we are; and that, for an attack.
      */
     private void more(Squad s, List<Option> all, int tick) {
         Eyes e = b.eyes;
@@ -496,13 +536,27 @@ final class General {
                     break;
                 }
         }
+        float sup = (float) Math.log((e.armyPower + 500) / (foe + 500)), rest = 0;
+        sup = Math.max(-1.5f, Math.min(1.5f, sup));
+        for (Squad q : squads) rest += q == s ? 0 : q.power;
         for (Option o : all) {
+            float crowd = 0, apart = 0;
+            for (Squad q : squads) {
+                if (q == s) continue;
+                boolean going = q.goal != null && q.goal.type != STAY;
+                float qx = going ? q.goal.x : q.x, qy = going ? q.goal.y : q.y;
+                if (Game.d2(q.x, q.y, o.x, o.y) < 420 * 420 || Game.d2(qx, qy, o.x, o.y) < 300 * 300) crowd += q.power;
+                apart += q.power * Math.min(2, Game.dist(qx, qy, o.x, o.y) / span);
+            }
+            float over = Math.max(0, Math.min(4, (float) Math.log((crowd + 500) / (o.guard + 500)))) / 2,
+                  hit = o.type >= THEIR_MINE && o.type <= TROOPS ? 1 : 0;
+            apart = rest > 0 ? apart / rest : 0;
             float side = (o.y - hy) * dx - (o.x - hx) * dy, far = 0;
             for (float[] q : foes) far += q[2] * Math.min(2, Game.dist(q[0], q[1], o.x, o.y) / span);
             float tied = force > 0 ? busy / force : 0;
             o.more = new float[] {side / span, side * Math.signum(own) / span, force > 0 ? far / force : 1, tied,
-                    busy > 0 ? tied * Math.min(2, Game.dist(bx / busy, by / busy, o.x, o.y) / span) : 0, o.side,
-                    Math.abs(o.side)};
+                    busy > 0 ? tied * Math.min(2, Game.dist(bx / busy, by / busy, o.x, o.y) / span) : 0, o.side, Math.abs(o.side),
+                    over, over * sup, apart, apart * sup, hit * sup};
         }
     }
 

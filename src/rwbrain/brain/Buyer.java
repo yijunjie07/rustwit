@@ -16,7 +16,7 @@ import java.util.*;
  */
 final class Buyer {
     /** Facts that only a temper may weigh; the net has never seen them: is it to be built behind the enemy? */
-    static final int MORE = 1;
+    static final int MORE = 2;
     static final int A = 41, S = Commander.NX + 8 + Guess.K;
     private static final class Option {
         String key;
@@ -24,6 +24,7 @@ final class Buyer {
         y actor;
         s act;
         boolean place, front, far;
+        float spare; // for one more factory: how many of its kind stand idle
         int pool = -1;
         int cost;
         float[] f;
@@ -99,8 +100,11 @@ final class Buyer {
                 count(s.key);
                 done(s.row, s.key, tick);
                 it.remove();
-            } else if (j == null || j[0] != s.x || j[1] != s.y)
+            } else if (j == null || j[0] != s.x || j[1] != s.y) {
+                for (y w : b.eyes.builders)
+                    if (w.eh == s.who && Game.d2(w.eo, w.ep, s.x, s.y) < 60 * 60) broke++;
                 it.remove();
+            }
         }
     }
     private void count(String key) {
@@ -116,8 +120,40 @@ final class Buyer {
             else
                 c -= p[0];
         }
-        for (Site s : sites) c -= s.cost;
+        if (b.g.keep > .5f)
+            c -= owed();
+        else
+            for (Site s : sites) c -= s.cost;
         return c - fund;
+    }
+    /** What the mines will have made by the time the worker gets to that pool, if it may set out before the money is there. */
+    private double early(Option o) {
+        if (b.g.keep < .5f || b.g.ahead < .5f || o.pool < 0) return 0;
+        float[] p = b.macro.pools.get(o.pool);
+        return Math.max(5, b.eyes.income()) / 60 * Game.dist(o.actor.eo, o.actor.ep, p[0], p[1])
+                / Math.max(.1f, Info.of(o.actor).speed);
+    }
+    /** Buildings begun, and how many failed with the worker already there, most likely for want of money. */
+    private int begun, broke;
+    String count() { return begun + " sites, " + broke + " given up on arrival"; }
+    /**
+     * What has to be put aside today so that every worker finds its money when it arrives: they come one after the other, and
+     * the mines go on working in the meantime. Straight ahead at full speed: too early rather than too late.
+     */
+    private double owed() {
+        double sum = 0, most = 0, perTick = Math.max(5, b.eyes.income()) / 60;
+        List<double[]> due = new ArrayList<double[]>();
+        for (Site s : sites) {
+            double left = 0;
+            for (y w : b.eyes.builders)
+                if (w.eh == s.who) left = Game.dist(w.eo, w.ep, s.x, s.y) / Math.max(.1f, Info.of(w).speed);
+            due.add(new double[] {left, s.cost});
+        }
+        Collections.sort(due, new Comparator<double[]>() {
+            public int compare(double[] p, double[] q) { return Double.compare(p[0], q[0]); }
+        });
+        for (double[] d : due) most = Math.max(most, (sum += d[1]) - perTick * d[0]);
+        return most;
     }
     // ---------- saving for something big without stopping everything else ----------
     private String big;
@@ -237,7 +273,7 @@ final class Buyer {
                     b.story.tell(tick, "开始攒钱：" + o.key + "（" + o.cost + "）");
                 b.macro.goal = o.key;
             }
-            if (o.cost > cash(tick)) {
+            if (o.cost > cash(tick) + early(o)) {
                 if (!later(o, tick)) return;
                 goal = null;
                 think = tick;
@@ -386,6 +422,7 @@ final class Buyer {
                 if (way[0].length > A) {
                     f = Arrays.copyOf(f, way[0].length);
                     f[A] = o.far ? 1 : 0;
+                    if (f.length > A + 1) f[A + 1] = o.spare;
                 }
                 o.p += likes(way, b.plan != null ? b.plan.cuts : cuts, f, tick);
             }
@@ -414,6 +451,7 @@ final class Buyer {
         s.key = o.key;
         s.row = goalRow;
         sites.add(s);
+        begun++;
     }
     private void paid(Option o, int tick) {
         ordered.put(o.actor.eh, tick + 60);
@@ -681,6 +719,15 @@ final class Buyer {
         Info i = Info.of(o.type != null ? o.type : o.actor.r());
         String n = i.name;
         boolean up = !o.place && (o.type == null || i.building);
+        if (o.place && n.contains("Factory") && (b.plan != null || whim != null && whim[0].length > A + 1)) {
+            int kin = 0;
+            for (y u : e.buildings)
+                if (Info.of(u).name.startsWith(n)) {
+                    kin++;
+                    if (idle(u, tick)) o.spare++;
+                }
+            o.spare /= Math.max(1, kin);
+        }
         int k = 0;
         f[k++] = !up && !o.place ? 1 : 0;
         f[k++] = o.place && !o.front ? 1 : 0;
@@ -745,7 +792,12 @@ final class Buyer {
     // ---------- hands ----------
     private boolean buy(Option o, int tick) {
         if (!o.place) return Game.run(b.me, o.actor, o.act);
-        if (o.pool >= 0) return b.macro.mine(o.actor, o.type, o.pool, tick);
+        if (o.pool >= 0) {
+            Game.early = o.cost > cash(tick) && early(o) > 0;
+            boolean done = b.macro.mine(o.actor, o.type, o.pool, tick);
+            Game.early = false;
+            return done;
+        }
         if (Info.of(o.type).name.startsWith("seaFactory")) return b.macro.placeSea(o.actor, tick);
         if (o.far) return den != null && b.macro.placeNear(o.actor, o.type, tick, den[0], den[1], 60, 260);
         float[] c = o.front ? front() : null;
@@ -799,7 +851,7 @@ final class Buyer {
                             try {
                                 q.close();
                             } catch (IOException e) {}
-                            if (mind != null) System.out.println("MIND " + pace());
+                            if (mind != null) System.out.println("MIND " + Buyer.this.b.me.k + " " + pace() + ", " + count());
                         }
                     });
                 }
