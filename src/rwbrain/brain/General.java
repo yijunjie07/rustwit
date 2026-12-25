@@ -124,7 +124,7 @@ final class General {
             middle(s);
             for (Iterator<y> i = s.us.iterator(); i.hasNext();) {
                 y u = i.next();
-                if (Game.d2(u.eo, u.ep, s.x, s.y) > 700 * 700) {
+                if (Game.d2(u.eo, u.ep, s.x, s.y) > b.g.leash * b.g.leash) {
                     where.remove(u.eh);
                     i.remove();
                 }
@@ -134,7 +134,7 @@ final class General {
         for (y u : e.army) {
             if (where.containsKey(u.eh)) continue;
             Squad best = null;
-            float bd = 400 * 400;
+            float bd = b.g.joinFar * b.g.joinFar;
             for (Squad s : squads) {
                 float d = Game.d2(u.eo, u.ep, s.x, s.y);
                 if (d < bd && s.kind == kind(Info.of(u)) && s.power + Info.power(u) <= cap) {
@@ -466,11 +466,11 @@ final class General {
         if (b.eyes.home == null) return;
         gather();
         if (tick >= think && !squads.isEmpty()) {
-            think = tick + 60;
+            think = tick + (int) b.g.ask;
             Squad s = null;
             for (Squad q : squads)
                 if (tick - q.asked >= 180 && (s == null || q.asked < s.asked)
-                        && (tick - q.asked >= hold && !turning(q, tick) || news(q)))
+                        && (tick - q.asked >= (b.g.hold > 0 ? 60 * b.g.hold : hold) && !turning(q, tick) || news(q)))
                     s = q;
             if (s != null) ask(s, tick);
         }
@@ -565,7 +565,7 @@ final class General {
         double[] q = mind == null ? new double[all.size()] : mind.run(field, x, f);
         double top = -1e9, sum = 0;
         for (int k = 0; k < q.length; k++) {
-            q[k] /= heat;
+            q[k] /= b.g.calm > 0 ? b.g.calm : heat;
             if (now != null) {
                 float[] f1 = all.get(k).f, f2 = all.get(k).more;
                 if (now[0].length > C) {

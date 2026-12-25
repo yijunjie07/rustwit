@@ -57,7 +57,7 @@ final class Handling {
                 if (u.bV || b.raids.has(u) || b.coach != null && b.coach.held.contains(u)) continue;
                 Integer a = away.get(u);
                 if (a != null && a > tick) continue;
-                float reach = minds.containsKey(u) ? 430 : 360;
+                float reach = minds.containsKey(u) ? b.g.grab + 70 : b.g.grab;
                 for (am f : armed)
                     if (Game.d2(f.eo, f.ep, u.eo, u.ep) < reach * reach) {
                         now.add(u);

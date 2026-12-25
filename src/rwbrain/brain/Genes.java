@@ -44,6 +44,18 @@ final class Genes {
     float fund = 0;
     /** Above 0.5: factories and turrets may also be put up near the enemy, where nobody is known to look. */
     float hidden = 0;
+    // more numbers nobody ever questioned, for the big screening. Randomness of buying and leading, and seconds a squad keeps
+    // to its order: 0 = as given on the command line
+    float heat = 0, calm = 0, hold = 0;
+    /** Ticks between two questions to the squads; how far a unit may stray from its squad, and from how far it joins one. */
+    float ask = 60, leash = 700, joinFar = 400;
+    /**
+     * Builders at one site, from how far they come to help, how much danger they stand, seconds before a failed site is tried
+     * again.
+     */
+    float help = 2, helpFar = 350, flee = 1, ban = 15;
+    /** How far from home and from the front line buildings are put, and from how far the small net takes over a unit. */
+    float homeFar = 450, frontFar = 260, grab = 360;
 
     static Genes of(int team) {
         Genes g = new Genes();

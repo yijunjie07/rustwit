@@ -255,7 +255,7 @@ final class Buyer {
                 count(o.key);
                 done(goalRow, o.key, tick);
             } else
-                ban.put(o.key, tick + 60 * 15);
+                ban.put(o.key, tick + (int) (60 * b.g.ban));
             goal = null;
             think = tick;
         }
@@ -378,7 +378,7 @@ final class Buyer {
                     int s = n.mean.length == 74 ? 36 : S;
                     q += n.run(join(Arrays.copyOf(x, s), Arrays.copyOf(o.f, n.mean.length - s)), NONE) / nets.size();
                 }
-            o.p = q / heat;
+            o.p = q / (b.g.heat > 0 ? b.g.heat : heat);
             if (mania.length() > 0 || b.coach != null) o.p += loves(o, tick);
             float[][] way = b.plan != null ? b.plan.buy() : whim;
             if (way != null) {
@@ -751,7 +751,7 @@ final class Buyer {
         float[] c = o.front ? front() : null;
         y h = b.eyes.home;
         if (c == null) c = h == null ? new float[] {o.actor.eo, o.actor.ep} : new float[] {h.eo, h.ep};
-        return b.macro.placeNear(o.actor, o.type, tick, c[0], c[1], o.front ? 50 : 100, o.front ? 260 : 450);
+        return b.macro.placeNear(o.actor, o.type, tick, c[0], c[1], o.front ? 50 : 100, o.front ? b.g.frontFar : b.g.homeFar);
     }
     /** Our building closest to the enemy. */
     private float[] front() {

@@ -26,6 +26,11 @@ MORE_GENES = [('wing', 2400, 1.0), ('wingRisk', 0.45, 0.7), ('patience', 12, 1.0
 MORE_GENES += [('squads', 5, 0.7), ('fleet', 2600, 0.8)]
 YES = ['flank', 'forward']  # 第三张地图再加：能不能绕左右翼、从离敌人最近的工厂出兵；只有要和不要
 YES4, FUND = [*YES, 'hidden'], 0.6  # 第四张再加：能不能在敌后建造，和边打边攒最多存几成收入
+# 大筛查：以前没人怀疑过的写死的数字，一次全试。买兵和指挥的随机度、命令坚持几秒、多久问一个小队、离队多远算掉队、多远能入队、
+# 几个人一起盖、多远去帮忙、多危险才逃、放弃一个地点几秒、建筑离家和离前线多远、微操从多远接手
+SCREEN = [('heat', 0.3, 0.7), ('calm', 0.3, 0.7), ('hold', 8, 0.8), ('ask', 60, 0.8), ('leash', 700, 0.5), ('joinFar', 400, 0.6)]
+SCREEN += [('help', 2, 0.8), ('helpFar', 350, 0.8), ('flee', 1, 1.0), ('ban', 15, 1.0), ('homeFar', 450, 0.5)]
+SCREEN += [('frontFar', 260, 0.6), ('grab', 360, 0.4)]
 SPLIT = ['splitSlow', 'splitFast', 'splitHover']  # 慢的、快的、悬浮的小队，各有几成听第二套性子
 FACT = 2.5  # 只有性子看得见的事实（General.MORE；第二张地图 5 样，第三张加“绕哪边、绕不绕”是 7 样）；它们的波动大约 0.4，乘 2.5 就和别的特征一样有分量
 
@@ -81,13 +86,14 @@ def axes(out, src, n=20):
     )
 
 
-def widen(out, old, src, n=12):
+def widen(out, old, src, n=12, screen=False):
     """第二张地图：主轴和旧的一样，再加分工的轴（指挥那一半性子里，真正改变走法的方向）"""
     q, G = np.load(old + '/轴.npz'), [g for g in games(src) if g.get('go')]
     X = np.load(src + '/性子.npz')['W'].astype(float) / q['sd']
     U, s = ways(G, X[:, 123:], np.array([g['go'] for g in G], float))
     os.makedirs(out, exist_ok=True)
     wide = [(g, b, 1.6 if g == 'patience' else s_) for g, b, s_ in MORE_GENES]  # 攒钱的耐心最多试到一分钟左右
+    wide += SCREEN if screen else []
     step = dict(gene=[g[0] for g in wide], base=[g[1] for g in wide], step=[g[2] for g in wide])
     np.savez(
         out + '/轴.npz',
@@ -258,13 +264,14 @@ def main():
     p.add_argument('--far', type=float, default=15, help='离出发点最远多少')
     p.add_argument('--switch', type=float, default=0)
     p.add_argument('--center')
+    p.add_argument('--screen', action='store_true', help='widen：再加十几个写死的数字')
     p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--cloud', type=float, default=0)
     a = p.parse_args()
     if a.what == 'axes':
         return axes(a.out, a.src)
     if a.what == 'widen':
-        return widen(a.out, a.old, a.src)
+        return widen(a.out, a.old, a.src, screen=a.screen)
     if a.what == 'play':
         if a.cloud:
             cloud.SKIP += ['*.buys', '*.fields', '*.grounds', '*.done.csv', '*deeds.csv']

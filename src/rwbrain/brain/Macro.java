@@ -151,7 +151,7 @@ final class Macro {
     /** Finish what is started nearby. */
     boolean help(y w, int tick) {
         for (y c : b.eyes.buildings)
-            if (!c.bT() && c.cN == null && Game.d2(c.eo, c.ep, w.eo, w.ep) < 350 * 350 && helpers(c) < 2) {
+            if (!c.bT() && c.cN == null && Game.d2(c.eo, c.ep, w.eo, w.ep) < b.g.helpFar * b.g.helpFar && helpers(c) < b.g.help) {
                 Game.repair(me, w, c);
                 jobs.put(w.eh, new float[] {c.eo, c.ep, tick});
                 return true;
@@ -164,7 +164,7 @@ final class Macro {
         List<y> free = new ArrayList<y>();
         for (y w : e.builders) {
             float d = e.visiblePower(w.eo, w.ep, 260);
-            if (d > 0 && d > e.ownPower(w.eo, w.ep, 300) && e.home != null
+            if (d > 0 && d > b.g.flee * e.ownPower(w.eo, w.ep, 300) && e.home != null
                     && Game.d2(w.eo, w.ep, e.home.eo, e.home.ep) > 250 * 250) {
                 float[] j = jobs.remove(w.eh);
                 if (j != null)

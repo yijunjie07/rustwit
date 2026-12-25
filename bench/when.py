@@ -4,13 +4,13 @@
 每一样都只在没学过的局上算数。
 用法：bench/when.py 目录[,目录…]    存 目录/局势.npz：开局怎么选、中途怎么选"""
 
-import argparse, json, os, sys, time
+import argparse, os, sys, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 
-import arena, atlas, atlas_fit
+import arena, atlas_fit
 
 LOOK = '钱 一级矿 二级矿 三级矿 工程兵 陆军厂 空军厂 船厂 能造重坦 陆军 空军 船 炮塔 时间 敌陆军 敌空军 敌船 敌炮塔 敌矿 敌工厂 家受威胁 多久没去敌家 陆路通 隔水 空矿 两家距离 地图大小 丢矿 收入 家产'.split()
 rng = np.random.default_rng(11)
@@ -18,35 +18,17 @@ rng = np.random.default_rng(11)
 
 def load(dirs):
     """每次“决定用什么打法”一条：第几局、哪边、图、座位、第几秒、起作用的量、她知道的、对手知道的、最后赢没赢、这局换不换打法"""
-    M, D, n = atlas.Map(dirs[-1]), [], 0
-    N = arena.names()
-    for d in dirs:
-        for l in open(d + '/对局.jsonl'):
-            if not l.endswith('\n'):
-                continue
-            q, n = json.loads(l), n + 1
-            for t in (0, 1):
-                y, p = q['win'] if t == 0 else 1 - q['win'], q['z'][t]
-                many = 'cuts' in q
-                fixed = not many or p[0] == p[1]
-                D.append(
-                    (
-                        n,
-                        t,
-                        N.index(q['map']),
-                        0,
-                        p[0] if many else p,
-                        None,
-                        None,
-                        y,
-                        fixed,
-                        (q['z'][1 - t][0] if many else q['z'][1 - t]),
-                    )
-                )
-                if many and not fixed:
-                    for j in (0, 1):
-                        if q['scene'][t][j]:
-                            D.append((n, t, N.index(q['map']), q['cuts'][t][j], p[j + 1], *q['scene'][t][j], y, False, None))
+    M, *_, rows = atlas_fit.load(dirs)
+    N, D = arena.names(), []
+    for n, q in enumerate(rows):
+        for t in (0, 1):
+            y, p, m = q['win'] if t == 0 else 1 - q['win'], q['plans'][t], N.index(q['map'])
+            same = q['z'][t] is not None
+            D.append((n, t, m, 0, p[0], None, None, y, same, q['plans'][1 - t][0]))
+            if not same:
+                for j in (0, 1):
+                    if q['scene'][t][j]:
+                        D.append((n, t, m, q['cuts'][t][j], p[j + 1], *q['scene'][t][j], y, False, None))
     return M, D
 
 
