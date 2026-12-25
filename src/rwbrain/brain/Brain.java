@@ -23,6 +23,7 @@ public final class Brain {
     final Genes g;
     final Raids raids;
     final Commander commander;
+    final General general;
     final Story story = new Story();
     final Ferry ferry;
     final MatchLog log;
@@ -87,6 +88,7 @@ public final class Brain {
         log = new MatchLog(this);
         guess = new Guess(this);
         Trial.of(this);
+        general = General.of(this);
         // Start positions are public map knowledge; everything else about the enemy has to be seen.
         for (int k = 0; k < am.bE.size(); k++) {
             am u = (am) am.bE.get(k);
@@ -172,7 +174,10 @@ public final class Brain {
         if (Trial.OF[me.k] != null) Trial.OF[me.k].step(tick);
         scouting.step(tick);
         raids.step(tick);
+        story.quiet = general != null && general.leads;
         army.step(tick);
+        story.quiet = false;
+        if (general != null) general.step(tick);
         hunt.step(tick);
         ferry.step(tick);
         macro.step(tick);

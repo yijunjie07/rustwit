@@ -263,9 +263,9 @@ final class World {
         }
         double[] run(float[][] groups, float[] all, List<float[]> choices) {
             int n = groups.length + 1, m = choices.size();
-            float[] g = new float[groups.length * T], c = new float[m * Buyer.A];
+            float[] g = new float[groups.length * T], c = new float[m * choices.get(0).length];
             for (int k = 0; k < groups.length; k++) System.arraycopy(groups[k], 0, g, k * T, T);
-            for (int k = 0; k < m; k++) System.arraycopy(choices.get(k), 0, c, k * Buyer.A, Buyer.A);
+            for (int k = 0; k < m; k++) System.arraycopy(choices.get(k), 0, c, k * choices.get(k).length, choices.get(k).length);
             float[] x = new float[n * d];
             System.arraycopy(lin("all", all, 1), 0, x, 0, d);
             System.arraycopy(lin("group", g, groups.length), 0, x, d, groups.length * d);

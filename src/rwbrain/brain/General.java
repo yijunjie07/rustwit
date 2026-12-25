@@ -1,0 +1,530 @@
+package rwbrain.brain;
+
+import com.corrodinggames.rts.game.units.y;
+import java.io.*;
+import java.util.*;
+
+/**
+ * Leads the land army as several squads. Every second one squad is asked: where to now, and fighting on the way or not? The
+ * places are everything this team knows about; which one is worth going to is up to the network. A squad is only a handful of
+ * neighbours that move alike, so the army can be in many places at once. -Drwbrain.general.N = "watch" (the hand-written army
+ * stays in charge, we only write down what it wants) or a file of learned weights; -Drwbrain.teach = write down what the
+ * hand-written army would have wanted instead of what was chosen (bench/general.py).
+ */
+final class General {
+    static final General[] OF = new General[128];
+    static final int G = 26, C = 38, S = Commander.NX + G, MOST = 90;
+    private static final int HOME = 0, MINE = 1, POOL = 2, THEIR_MINE = 3, BASE = 4, BUILDING = 5, FACTORY = 6, BUILDER = 7,
+                             TROOPS = 8, SQUAD = 9, STAY = 10, TYPES = 11;
+    private static final class Squad {
+        final List<y> us = new ArrayList<y>();
+        int kind, asked = -9999, since;
+        float x, y, power, spread;
+        y lead;
+        Option goal;
+    }
+    private static final class Option {
+        int type, age;
+        boolean fight, seen;
+        float x, y, worth;
+        Squad squad;
+        float[] f;
+        double p;
+        boolean same(Option o) {
+            return o != null && o.fight == fight && o.type == type && o.squad == squad
+                    && (squad != null || Game.d2(x, y, o.x, o.y) < 100 * 100);
+        }
+    }
+    private static final class Wish {
+        float x, y;
+        boolean fight;
+    }
+    private final Brain b;
+    private final World world;
+    private World.Mind mind;
+    private final double heat;
+    final boolean leads;
+    private final boolean teach = Boolean.getBoolean("rwbrain.teach");
+    private boolean speaking;
+    private final List<Squad> squads = new ArrayList<Squad>();
+    private final Map<Long, Squad> where = new HashMap<Long, Squad>();
+    private final Map<Long, Wish> wishes = new HashMap<Long, Wish>();
+    private int think, tell, asked, lost;
+    private long spent;
+
+    private General(Brain b, String f) {
+        this.b = b;
+        world = new World(b);
+        leads = !f.equals("watch");
+        heat = Double.parseDouble(System.getProperty("rwbrain.calm." + b.me.k, "1"));
+        if (leads && !f.equals("random")) try {
+                mind = World.Mind.load(new File(f));
+            } catch (IOException x) {
+                throw new IllegalStateException("cannot read general " + f, x);
+            }
+        if (Boolean.getBoolean("rwbrain.sync"))
+            Runtime.getRuntime().addShutdownHook(new Thread() {
+                public void run() {
+                    close();
+                    System.out.println(String.format(Locale.ROOT, "GENERAL %d asked %d unclear %d, %.2f ms", General.this.b.me.k,
+                            asked, lost, spent / 1e6 / Math.max(1, asked)));
+                }
+            });
+    }
+    static General of(Brain b) {
+        String f = System.getProperty("rwbrain.general." + b.me.k, "");
+        return OF[b.me.k] = f.isEmpty() ? null : new General(b, f);
+    }
+
+    // ---------- between the hand-written army and the game ----------
+    /** Every order to the troops passes here. Returns those that may still get it. */
+    List<y> hear(List<y> us, float x, float y, boolean fight) {
+        if (speaking || Handling.OF[b.me.k] != null && Handling.OF[b.me.k].speaking) return us;
+        List<y> r = new ArrayList<y>();
+        for (y u : us)
+            if (where.containsKey(u.eh)) {
+                wish(u, x, y, fight);
+                if (!leads) r.add(u);
+            } else
+                r.add(u);
+        return r;
+    }
+    void wish(y u, float x, float y, boolean fight) {
+        Wish w = wishes.get(u.eh);
+        if (w == null) wishes.put(u.eh, w = new Wish());
+        w.x = x;
+        w.y = y;
+        w.fight = fight;
+    }
+
+    // ---------- squads ----------
+    private static int kind(Info i) { return i.hover ? 2 : i.speed >= .95f ? 1 : 0; }
+    private void gather() {
+        Eyes e = b.eyes;
+        Set<Long> live = new HashSet<Long>();
+        for (y u : e.army) live.add(u.eh);
+        wishes.keySet().retainAll(live);
+        where.keySet().retainAll(live);
+        for (Iterator<Squad> it = squads.iterator(); it.hasNext();) {
+            Squad s = it.next();
+            for (Iterator<y> i = s.us.iterator(); i.hasNext();)
+                if (!live.contains(i.next().eh)) i.remove();
+            if (s.us.isEmpty()) {
+                it.remove();
+                continue;
+            }
+            middle(s);
+            for (Iterator<y> i = s.us.iterator(); i.hasNext();) {
+                y u = i.next();
+                if (Game.d2(u.eo, u.ep, s.x, s.y) > 700 * 700) {
+                    where.remove(u.eh);
+                    i.remove();
+                }
+            }
+        }
+        float cap = Math.max(1500, e.armyPower / 5);
+        for (y u : e.army) {
+            if (where.containsKey(u.eh)) continue;
+            Squad best = null;
+            float bd = 400 * 400;
+            for (Squad s : squads) {
+                float d = Game.d2(u.eo, u.ep, s.x, s.y);
+                if (d < bd && s.kind == kind(Info.of(u)) && s.power + Info.power(u) <= cap) {
+                    bd = d;
+                    best = s;
+                }
+            }
+            if (best == null) {
+                squads.add(best = new Squad());
+                best.kind = kind(Info.of(u));
+            }
+            best.us.add(u);
+            where.put(u.eh, best);
+            middle(best);
+        }
+        for (int i = 0; i < squads.size(); i++)
+            for (int k = squads.size() - 1; k > i; k--) {
+                Squad p = squads.get(i), q = squads.get(k);
+                if (p.kind != q.kind || p.power + q.power > cap || Game.d2(p.x, p.y, q.x, q.y) > 300 * 300) continue;
+                if (q.power > p.power) {
+                    p.goal = q.goal;
+                    p.since = q.since;
+                    p.asked = q.asked;
+                }
+                for (y u : q.us) where.put(u.eh, p);
+                p.us.addAll(q.us);
+                squads.remove(k);
+                middle(p);
+            }
+        for (Squad s : squads)
+            if (s.goal != null && s.goal.squad != null && (s.goal.squad == s || !squads.contains(s.goal.squad))) s.goal = null;
+    }
+    /** The member with the most friends around it. */
+    private void middle(Squad s) {
+        float best = -1;
+        s.power = 0;
+        for (y u : s.us) {
+            float p = 0;
+            for (y o : s.us)
+                if (Game.d2(o.eo, o.ep, u.eo, u.ep) < 250 * 250) p += Info.power(o);
+            if (u == s.lead) p *= 1.2f;
+            if (p > best) {
+                best = p;
+                s.lead = u;
+            }
+        }
+        s.x = s.lead.eo;
+        s.y = s.lead.ep;
+        s.spread = 0;
+        for (y u : s.us) {
+            s.power += Info.power(u);
+            s.spread += Game.dist(u.eo, u.ep, s.x, s.y) / s.us.size();
+        }
+    }
+
+    // ---------- where could it go ----------
+    private void add(
+            List<Option> r, Squad s, int type, float x, float y, float worth, int age, boolean seen, Squad other, boolean both) {
+        if (type != STAY && !Game.reach(b.me, s.x, s.y, x, y, s.lead.h())) return;
+        for (int k = both ? 0 : 1; k < 2; k++) {
+            Option o = new Option();
+            o.type = type;
+            o.x = x;
+            o.y = y;
+            o.worth = worth;
+            o.age = age;
+            o.seen = seen;
+            o.squad = other;
+            o.fight = k == 1;
+            r.add(o);
+        }
+    }
+    private List<Option> options(Squad s, int tick) {
+        Eyes e = b.eyes;
+        List<Option> r = new ArrayList<Option>();
+        add(r, s, STAY, s.x, s.y, 0, 0, true, null, false);
+        float hx = e.home.eo, hy = e.home.ep, d = Math.max(1, Game.dist(hx, hy, b.enemyX, b.enemyY)),
+              rx = hx + (b.enemyX - hx) / d * 200, ry = hy + (b.enemyY - hy) / d * 200;
+        if (!Game.reach(b.me, hx, hy, rx, ry, Game.LAND)) {
+            rx = hx;
+            ry = hy + 120;
+        }
+        add(r, s, HOME, rx, ry, 0, 0, true, null, true);
+        for (Squad o : squads)
+            if (o != s) add(r, s, SQUAD, o.x, o.y, 0, 0, true, o, true);
+        add(r, s, BASE, b.enemyX, b.enemyY, 0, 0, Game.visible(b.me, b.enemyX, b.enemyY), null, true);
+        // what we remember of theirs, one place for things standing together
+        Map<String, List<Eyes.Seen>> near = new LinkedHashMap<String, List<Eyes.Seen>>();
+        for (Eyes.Seen q : e.memory.values()) {
+            int t = q.info.extractor                            ? THEIR_MINE
+                    : q.info.name.contains("Factory")           ? FACTORY
+                    : q.info.building                           ? BUILDING
+                    : q.info.builder                            ? BUILDER
+                    : q.info.attacks && tick - q.tick < 60 * 20 ? TROOPS
+                                                                : -1;
+            if (t < 0) continue;
+            int cell = t == THEIR_MINE ? 60 : 320;
+            String key = t + ":" + (int) (q.x / cell) + ":" + (int) (q.y / cell);
+            List<Eyes.Seen> l = near.get(key);
+            if (l == null) near.put(key, l = new ArrayList<Eyes.Seen>());
+            l.add(q);
+        }
+        List<float[]> theirs = new ArrayList<float[]>();
+        for (Map.Entry<String, List<Eyes.Seen>> g : near.entrySet()) {
+            if (r.size() > MOST - 30) break;
+            int t = Integer.parseInt(g.getKey().substring(0, g.getKey().indexOf(':')));
+            Eyes.Seen at = null;
+            float worth = 0, bd = Float.MAX_VALUE;
+            for (Eyes.Seen q : g.getValue()) {
+                worth += q.info.cost;
+                float q2 = Game.d2(q.x, q.y, s.x, s.y);
+                if (q2 < bd) {
+                    bd = q2;
+                    at = q;
+                }
+            }
+            if (t == THEIR_MINE) theirs.add(new float[] {at.x, at.y});
+            float x = at.x, y = at.y;
+            if (at.info.building && !Game.reach(b.me, s.x, s.y, x, y, s.lead.h())) {
+                float[] p = s.kind == 2 ? null : e.stand(at, e.artillery());
+                if (p == null) continue;
+                x = p[0];
+                y = p[1];
+            }
+            add(r, s, t, x, y, worth, tick - at.tick, at.visible, null, t != TROOPS);
+        }
+        for (float[] p : b.macro.pools) {
+            if (r.size() > MOST - 2) break;
+            boolean taken = false, ours = false;
+            for (float[] q : theirs) taken |= Game.d2(p[0], p[1], q[0], q[1]) < 60 * 60;
+            for (y m : e.extractors) ours |= Game.d2(p[0], p[1], m.eo, m.ep) < 60 * 60;
+            if (!taken) add(r, s, ours ? MINE : POOL, p[0], p[1], 0, 0, Game.visible(b.me, p[0], p[1]), null, true);
+        }
+        return r;
+    }
+
+    // ---------- plain facts ----------
+    private static float lg(double v) { return (float) Math.log(1 + Math.max(0, v) / 500); }
+    private float seen(float x, float y, float r, boolean turrets) {
+        float p = 0;
+        for (Eyes.Seen q : b.eyes.visible)
+            if ((!turrets || q.info.turret) && Game.d2(q.x, q.y, x, y) < r * r) p += q.power;
+        return p;
+    }
+    private float span, dx, dy;
+    private void frame() {
+        y h = b.eyes.home;
+        span = Math.max(300, Game.dist(h.eo, h.ep, b.enemyX, b.enemyY));
+        dx = (b.enemyX - h.eo) / span;
+        dy = (b.enemyY - h.ep) / span;
+    }
+    private int spot(float[] f, int k, float x, float y) {
+        float px = x - b.eyes.home.eo, py = y - b.eyes.home.ep;
+        f[k++] = (px * dx + py * dy) / span;
+        f[k++] = Math.abs(py * dx - px * dy) / span;
+        f[k++] = (float) Math.sqrt(px * px + py * py) / 1500;
+        f[k++] = Game.dist(x, y, b.enemyX, b.enemyY) / 1500;
+        return k;
+    }
+    private float[] see(Squad s, int tick) {
+        Eyes e = b.eyes;
+        float[] v = b.commander.look(tick), f = Arrays.copyOf(v, S);
+        int k = spot(f, Commander.NX, s.x, s.y);
+        float hp = 0, far = 0, slow = 9, out = 0, wait = 0;
+        for (y u : s.us) {
+            Info i = Info.of(u);
+            hp += u.cu / u.cv / s.us.size();
+            if (i.range > 250) far += Info.power(u);
+            slow = Math.min(slow, i.speed);
+        }
+        for (Squad o : squads)
+            if (Game.dist(o.x, o.y, e.home.eo, e.home.ep) > span * .5f)
+                out += o.power;
+            else
+                wait += o.power;
+        float mine = e.ownPower(s.x, s.y, 420), them = seen(s.x, s.y, 480, false);
+        f[k++] = lg(s.power);
+        f[k++] = (float) Math.log(1 + s.us.size()) / 2;
+        f[k++] = hp;
+        f[k++] = s.power / Math.max(1, e.armyPower);
+        f[k++] = s.kind == 1 ? 1 : 0;
+        f[k++] = s.kind == 2 ? 1 : 0;
+        f[k++] = far / Math.max(1, s.power);
+        f[k++] = slow;
+        f[k++] = s.spread / 300;
+        f[k++] = lg(mine);
+        f[k++] = lg(them);
+        f[k++] = Math.min(4, them / Math.max(1, mine));
+        f[k++] = lg(seen(s.x, s.y, 480, true));
+        f[k++] = lg(e.danger(s.x, s.y, 480, tick));
+        f[k++] = squads.size() / 5f;
+        f[k++] = lg(out);
+        f[k++] = lg(wait);
+        f[k++] = Math.min(4, wait / Math.max(1, e.enemyLand()));
+        f[k++] = s.goal == null ? 1 : 0;
+        f[k++] = s.goal != null && s.goal.fight ? 1 : 0;
+        f[k++] = s.goal == null ? 0 : Math.min(4, (tick - s.since) / 3600f);
+        f[k++] = s.goal == null ? 0 : Game.dist(s.x, s.y, s.goal.x, s.goal.y) / 1000;
+        return f;
+    }
+    private void facts(Squad s, List<Option> all, int tick) {
+        Eyes e = b.eyes;
+        for (Option o : all) {
+            float[] f = o.f = new float[C];
+            f[o.type] = 1;
+            int k = TYPES;
+            f[k++] = o.fight ? 1 : 0;
+            k = spot(f, k, o.x, o.y);
+            float d = Game.dist(o.x, o.y, s.x, s.y), guard = e.danger(o.x, o.y, 420, tick), friends = 0, coming = 0, way = 0;
+            for (Squad q : squads) {
+                if (q == s) continue;
+                if (Game.d2(q.x, q.y, o.x, o.y) < 420 * 420)
+                    friends += q.power;
+                else if (q.goal != null && Game.d2(q.goal.x, q.goal.y, o.x, o.y) < 300 * 300)
+                    coming += q.power;
+            }
+            for (int i = 1; i < 4; i++)
+                way = Math.max(way, e.danger(s.x + (o.x - s.x) * i / 4, s.y + (o.y - s.y) * i / 4, 350, tick));
+            f[k++] = d / 1000;
+            f[k++] = lg(guard);
+            f[k++] = Math.min(4, guard / Math.max(1, s.power));
+            f[k++] = Math.min(4, guard / Math.max(1, s.power + friends + coming));
+            f[k++] = lg(seen(o.x, o.y, 420, false));
+            f[k++] = lg(e.turretPower(o.x, o.y, 480));
+            f[k++] = lg(friends);
+            f[k++] = lg(coming);
+            f[k++] = lg(way);
+            f[k++] = Math.min(4, way / Math.max(1, s.power));
+            f[k++] = lg(o.worth);
+            f[k++] = Math.min(4, o.age / 3600f);
+            f[k++] = o.seen ? 1 : 0;
+            f[k++] = o.same(s.goal) ? 1 : 0;
+            f[k++] = o.same(s.goal) ? Math.min(4, (tick - s.since) / 3600f) : 0;
+            f[k++] = o.squad == null ? 0 : lg(o.squad.power);
+            f[k++] = o.squad == null || o.squad.goal == null ? 0 : o.squad.goal.fight ? 1 : -1;
+            f[k++] = e.home == null ? 0 : lg(b.army.threat) * (o.type == TROOPS ? 1 : 0);
+            f[k++] = o.type == TROOPS ? Math.min(4, Game.dist(o.x, o.y, e.home.eo, e.home.ep) / 500) : 0;
+            f[k++] = d < 200 ? 1 : 0;
+            f[k++] = d > 1 ? ((o.x - s.x) * (b.enemyX - s.x) + (o.y - s.y) * (b.enemyY - s.y)) / d
+                            / Math.max(1, Game.dist(s.x, s.y, b.enemyX, b.enemyY))
+                           : 0;
+            f[k++] = o.squad != null && o.squad.kind == s.kind ? 1 : 0;
+        }
+    }
+
+    // ---------- one question a second ----------
+    void step(int tick) {
+        if (b.eyes.home == null) return;
+        gather();
+        if (tick >= think && !squads.isEmpty()) {
+            think = tick + 60;
+            Squad s = null;
+            for (Squad q : squads)
+                if (tick - q.asked >= 180 && (s == null || q.asked < s.asked)) s = q;
+            if (s != null) ask(s, tick);
+        }
+        if (!leads || tick < tell) return;
+        tell = tick + 40;
+        speaking = true;
+        for (Squad s : squads) carry(s);
+        speaking = false;
+    }
+    private void ask(Squad s, int tick) {
+        long t0 = System.nanoTime();
+        s.asked = tick;
+        frame();
+        List<Option> all = options(s, tick);
+        float[] x = see(s, tick);
+        facts(s, all, tick);
+        float[][] field = mind != null || Boolean.getBoolean("rwbrain.rows") ? world.look(tick) : null;
+        Option told = teach || !leads ? wanted(s, all) : null, own = leads ? choose(x, all, field) : told;
+        spent += System.nanoTime() - t0;
+        asked++;
+        if (teach || !leads) {
+            if (told == null)
+                lost++;
+            else
+                row(tick, x, all, told, -1, field);
+        } else
+            row(tick, x, all, own, own.p, field);
+        if (own != null) {
+            if (!own.same(s.goal)) s.since = tick;
+            s.goal = own;
+        }
+    }
+    private Option choose(float[] x, List<Option> all, float[][] field) {
+        List<float[]> f = new ArrayList<float[]>();
+        for (Option o : all) f.add(o.f);
+        double[] q = mind == null ? new double[all.size()] : mind.run(field, x, f);
+        double top = -1e9, sum = 0;
+        for (double v : q) top = Math.max(top, v / heat);
+        for (int k = 0; k < q.length; k++) sum += all.get(k).p = Math.exp(q[k] / heat - top);
+        double r = Math.random() * sum;
+        Option pick = all.get(all.size() - 1);
+        for (Option o : all)
+            if ((r -= o.p) <= 0) {
+                pick = o;
+                break;
+            }
+        pick.p /= sum;
+        return pick;
+    }
+    /** What the hand-written army wants most of this squad to do, as one of our options; null when it fits none. */
+    private Option wanted(Squad s, List<Option> all) {
+        Wish best = null;
+        float bp = 0;
+        for (y u : s.us) {
+            Wish w = wishes.get(u.eh);
+            if (w == null) continue;
+            float p = 0;
+            for (y o : s.us) {
+                Wish q = wishes.get(o.eh);
+                if (q != null && q.fight == w.fight && Game.d2(q.x, q.y, w.x, w.y) < 120 * 120) p += Info.power(o);
+            }
+            if (p > bp) {
+                bp = p;
+                best = w;
+            }
+        }
+        if (best == null || bp < s.power * .5f) return null;
+        Option pick = null;
+        float bd = 330 * 330;
+        for (Option o : all) {
+            if (o.fight != best.fight && o.type != STAY) continue;
+            float d = Game.d2(o.x, o.y, best.x, best.y);
+            // between two names for nearly the same place: keep to the goal it already had, and "stay" only when nothing else
+            // fits
+            d = (float) Math.pow(Math.sqrt(d)
+                            + (o.type == STAY                ? 120
+                                            : o.same(s.goal) ? -40
+                                                             : 0)
+                            + (o.type == SQUAD ? 30 : 0),
+                    2);
+            if (d < bd) {
+                bd = d;
+                pick = o;
+            }
+        }
+        return pick;
+    }
+    private void carry(Squad s) {
+        Option g = s.goal;
+        if (g == null || g.type == STAY) return;
+        if (g.squad != null) {
+            g.x = g.squad.x;
+            g.y = g.squad.y;
+        }
+        boolean ours = g.type == HOME || g.type == MINE || g.type == POOL || g.type == SQUAD;
+        List<y> main = new ArrayList<y>(), rest = new ArrayList<y>();
+        for (y u : s.us) {
+            if ((ours || !g.fight) && Game.d2(u.eo, u.ep, g.x, g.y) < 150 * 150) continue;
+            if (Game.d2(u.eo, u.ep, s.x, s.y) < 400 * 400)
+                main.add(u);
+            else
+                rest.add(u);
+        }
+        if (g.fight) {
+            Game.attackMove(b.me, main, g.x, g.y);
+            Game.attackMove(b.me, rest, s.x, s.y);
+        } else {
+            main.addAll(rest);
+            Game.move(b.me, main, g.x, g.y);
+        }
+    }
+
+    // ---------- records for training ----------
+    private DataOutputStream out, fields;
+    /** Same layout as the purchases: second, choices, the one taken, its odds; the situation and every choice in hundredths. */
+    private void row(int tick, float[] x, List<Option> all, Option took, double p, float[][] field) {
+        String dir = System.getProperty("rwbrain.log");
+        if (dir == null || !Boolean.getBoolean("rwbrain.rows")) return;
+        try {
+            if (out == null) {
+                new File(dir).mkdirs();
+                out = file(dir, ".orders");
+                fields = file(dir, ".grounds");
+            }
+            out.writeShort(tick / 60);
+            out.writeShort(all.size());
+            out.writeShort(all.indexOf(took));
+            out.writeShort((int) Math.round(p * 30000));
+            for (float v : x) hundredth(v);
+            for (Option o : all)
+                for (float v : o.f) hundredth(v);
+            World.write(fields, field);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+    private DataOutputStream file(String dir, String end) throws IOException {
+        return new DataOutputStream(new java.util.zip.DeflaterOutputStream(
+                new FileOutputStream(new File(dir, "team" + b.me.k + end)), new java.util.zip.Deflater(4), 1 << 15));
+    }
+    private void close() {
+        try {
+            if (out != null) out.close();
+            if (fields != null) fields.close();
+        } catch (IOException e) {}
+    }
+    private void hundredth(float v) throws IOException { out.writeShort(Math.max(-32000, Math.min(32000, Math.round(v * 100)))); }
+}

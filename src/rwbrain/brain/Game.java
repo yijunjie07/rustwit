@@ -52,7 +52,8 @@ final class Game {
 
     /** Teams whose troops the vanilla AI moves: our own orders to them are dropped. */
     static final boolean[] loose = new boolean[128];
-    private static List<y> hands(a me, List<y> us, boolean leave) {
+    private static List<y> hands(a me, List<y> us, boolean leave, float x, float y) {
+        if (General.OF[me.k] != null) us = General.OF[me.k].hear(us, x, y, !leave);
         if (Coach.OF[me.k] != null) us = Coach.OF[me.k].filter(us);
         if (Trial.OF[me.k] != null) us = Trial.OF[me.k].filter(us);
         if (Handling.OF[me.k] != null) us = Handling.OF[me.k].filter(us, leave);
@@ -63,19 +64,19 @@ final class Game {
         return r;
     }
     static void move(a me, List<y> us, float x, float y) {
-        us = hands(me, us, true);
+        us = hands(me, us, true, x, y);
         if (us.isEmpty()) return;
         e c = order(me, us);
         c.a(x, y);
     }
     static void attackMove(a me, List<y> us, float x, float y) {
-        us = hands(me, us, false);
+        us = hands(me, us, false, x, y);
         if (us.isEmpty()) return;
         e c = order(me, us);
         c.b(x, y);
     }
     static void attack(a me, List<y> us, am target) {
-        us = hands(me, us, false);
+        us = hands(me, us, false, target.eo, target.ep);
         if (us.isEmpty()) return;
         e c = order(me, us);
         c.a(target);

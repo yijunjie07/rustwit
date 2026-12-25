@@ -19,7 +19,7 @@ HEAT = (
 )
 
 
-def build(d=64, layers=2, heads=4):
+def build(d=64, layers=2, heads=4, S=S, A=A):
     import torch, torch.nn as nn, torch.nn.functional as F
 
     class Attend(nn.Module):

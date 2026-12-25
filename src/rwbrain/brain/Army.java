@@ -493,6 +493,8 @@ final class Army {
         targetY = (float) (Math.random() * Game.height());
     }
     private void go(List<y> us, float x, float y, float slack) {
+        if (b.general != null)
+            for (y u : us) b.general.wish(u, x, y, true);
         List<y> far = new ArrayList<y>();
         for (y u : us)
             if (Game.d2(u.eo, u.ep, x, y) > slack * slack && u.aq()) far.add(u);

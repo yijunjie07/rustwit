@@ -7,8 +7,11 @@ final class Story {
     final StringBuilder pending = new StringBuilder();
     private String last = "";
     private int lastTick;
+    /** The hand-written army only thinks along now: what it says it does is not what happens. */
+    boolean quiet;
     private final Set<String> once = new HashSet<String>();
     void tell(int tick, String text) {
+        if (quiet) return;
         if (text.equals(last) && tick - lastTick < 60 * 60) return;
         last = text;
         lastTick = tick;
