@@ -295,6 +295,8 @@ def learn(out, start, rounds, n, lr, curious, jobs, gate, seeds):
         if os.path.exists(box):
             data = pickle.load(open(box, 'rb'))
         else:
+            data = []
+        if len(data) < n:
             R, N, J = random.Random(5000 + r), arena.names(), []
             her = lambda f: (BRAIN, f, f'0.3/{HEAT}', '')
             for k in range(n):
@@ -319,13 +321,15 @@ def learn(out, start, rounds, n, lr, curious, jobs, gate, seeds):
                 g['who'] = [w if isinstance(w, int) else os.path.basename(w[1]) for w in j[2]]
                 return g, g.pop('rows'), Q, ''
 
-            data = [q for q in many(J, jobs, lean) if not q[0]['error']]
+            data += [q for q in many(J[len(data) :], jobs, lean) if not q[0]['error']]  # 以前打过的留着，只补不够的
             pickle.dump(data, open(box + '.tmp', 'wb'))
             os.replace(box + '.tmp', box)
         t1 = time.time()
         past = past[-1500:] + [(g, X, [[], []], '') for g, X, _, _ in data]
         ref = referee.judge(past)
-        lams = [float(open(keep).read())] if os.path.exists(keep) else [0.5, 0.7, 0.9]
+        lams = (
+            [float(open(keep).read())] if os.path.exists(keep) else [0.3]
+        )  # 0.3 = 主要看接下来一分钟；1000 局时它的信号 0.34，看 0.5 只有 0.26，看 0.9 只有 0.04
         D, W, A, G = gains(data, ref, lams)
         took = torch.from_numpy(np.array([c[1] for c in D], 'i8')).to(dev)
         mind, ids, rr = net(cur), np.arange(len(D)), np.random.default_rng(r)
@@ -369,7 +373,7 @@ def learn(out, start, rounds, n, lr, curious, jobs, gate, seeds):
             )
             sys.exit(3)
         best = int(np.argmax(like))
-        if len(lams) > 1:
+        if r == 1:
             say('  看多远：' + '，'.join(f'{l} 相似 {v:.2f}' for l, v in zip(lams, like)))
             if like[best] < gate:
                 say(f'!! 信号太弱（要到 {gate}），停下，不白练')
@@ -454,7 +458,7 @@ def main():
     p.add_argument('--crew', action='store_true', help='让帮手一起打')
     p.add_argument('--cloud', type=float, default=0, help='送到超算上打，最多用这么多核时')
     p.add_argument('--rounds', type=int, default=3)
-    p.add_argument('--games', type=int, default=1000)
+    p.add_argument('--games', type=int, default=2000)
     p.add_argument('--lr', type=float, default=1e-4)
     p.add_argument('--curious', type=float, default=0.01)
     p.add_argument('--gate', type=float, default=0.3, help='第 1 轮两半对局的想法至少要这么像，不然停下')
