@@ -214,7 +214,7 @@ def main():
     p.add_argument('what', choices=['axes', 'widen', 'play', 'fit'])
     p.add_argument('out')
     p.add_argument('--src')
-    p.add_argument('--old', help='widen：旧地图的目录')
+    p.add_argument('--old', help='widen：旧地图的目录；fit：局数合起来用的旧地图，逗号隔开')
     p.add_argument('--games', type=int, default=9000)
     p.add_argument('--first', type=int, default=300000)
     p.add_argument('--far', type=float, default=15, help='离出发点最远多少')
@@ -234,7 +234,7 @@ def main():
         return play(a.out, a.games, a.first, a.far, a.jobs, a.switch, np.load(a.center)['z'] if a.center else None)
     import atlas_fit
 
-    atlas_fit.fit(a.out, a.src)
+    atlas_fit.fit(a.out, a.src, a.old.split(',') if a.old else ())
 
 
 if __name__ == '__main__':
