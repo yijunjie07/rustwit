@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""她能不能有自己的运营？不训练，先看有没有。
+每局给她一个随机的“性子”：对每种选择的朴素特征（多贵、多快、射程、是不是建筑……）各有一点整局不变的偏好，
+前 4 分钟、4 到 10 分钟、10 分钟以后各一套。全是随机数，不起名字，不写打法。对手是没有性子的她自己。
+先海选，再用新题复赛，最后用新题决赛：每一关都换题，免得把运气当本事。
+用法：RW_BUILD=…/build bench/whims.py 目录 --cloud inf    断了用同一条命令接着跑"""
+
+import argparse, json, os, shutil, sys, tempfile, time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import numpy as np
+
+import arena, cloud, general, records
+
+A, LOOK = 41, (180, 360, 600)  # 第几秒看家底
+# 各特征平时的波动（records.choices 量的，太小的按 0.3 算）：让每种特征的偏好一样有分量
+SIZES = (0.05, 0.3, 0.6, 1.0, 1.5)  # 性子多大；0.05 几乎没有，用来看纯运气能差多少；试过 3 以上：乱打，全输
+
+
+def spread(n_games=6):
+    """打几局，量每种特征在同一次选择里各选项差多少"""
+    F = []
+    for k in range(n_games):
+        g, d = one((arena.names()[k], 1, None, None), keep=True)
+        for t in (0, 1):
+            F += [c[4][:, :A] / 100 for c in records.choices(f'{d}/log/team{t}.buys') if len(c[4]) > 1]
+        shutil.rmtree(os.path.dirname(d), ignore_errors=True)
+    return np.sqrt(np.mean([f.var(0) for f in F], 0))
+
+
+def one(j, keep=False):
+    m, seed, whim, side = j
+    a = argparse.Namespace(work=tempfile.mkdtemp(prefix='rww-', dir='/tmp'), min=25, plan='', versus='')
+    x = ['-Drwbrain.rows=true', '-Drwbrain.early=4', f'-Drwbrain.guess={general.GUESS}']
+    for t in (0, 1):
+        x += [f'-Drwbrain.mind.{t}=fixed', f'-Drwbrain.buy.{t}={general.BRAIN}', f'-Drwbrain.heat.{t}=0.3']
+        x += [f'-Drwbrain.micro.{t}={general.HANDS}']
+    if whim is not None:
+        x.append(f'-Drwbrain.whim.{side}=' + ','.join(f'{v:.2f}' for v in np.ravel(whim)))
+    a.extra = lambda _: x
+    g = arena.play((m, seed, side or 0, 0, a))
+    if keep:
+        return g, g['dir']
+    X = [records.rows(f'{g["dir"]}/log/team{t}.rows.csv') for t in (0, 1)]
+    shutil.rmtree(a.work, ignore_errors=True)
+    s = side or 0
+
+    def style(r):
+        i = [min(np.searchsorted(r[:, 0], q), len(r) - 1) for q in LOOK]
+        return [round(float(v), 2) for v in r[i, records.H : records.H + 13].ravel()] if len(r) else None
+
+    return dict(
+        error=g['error'],
+        score={'win': 1.0, 'loss': 0.0}.get(g.get('result'), 0.5),
+        minutes=g.get('minutes', 0),
+        me=style(X[s]),
+        foe=style(X[1 - s]),
+    )
+
+
+def stage(out, name, who, W, seeds, jobs):
+    """who 里的每个性子，每张图、每个出生点、每颗种子各一局"""
+    f = f'{out}/{name}.jsonl'
+    R = [json.loads(l) for l in open(f)] if os.path.exists(f) else []
+    done = {tuple(r['key']) for r in R}
+    J = [(w, m, s, t) for w in who for m in arena.names() for s in seeds for t in (0, 1) if (w, m, s, t) not in done]
+    if J:
+        for (w, m, s, t), r in zip(J, general.many([(m, s, W[w], t) for w, m, s, t in J], jobs, one)):
+            if not r['error']:
+                R.append(dict(key=(w, m, s, t), **r))
+        with open(f + '.tmp', 'w') as o:
+            o.writelines(json.dumps(r) + '\n' for r in R)
+        os.replace(f + '.tmp', f)
+        bad = len(J) - len(R) + len(done)
+        if bad:
+            print(f'!! {name} 有 {bad} 局出错', flush=True)
+    return R
+
+
+def table(R, who):
+    """每个性子：得分、误差、和原来的运营差多远（以原来自己的波动为 1）"""
+    foe = {}
+    for r in R:
+        foe.setdefault((r['key'][1], r['key'][3]), []).append(r['foe'])
+    foe = {k: (np.mean(v, 0), np.std(v, 0)) for k, v in foe.items()}
+    sd = np.sqrt(np.mean([s**2 for _, s in foe.values()], 0)) + 0.15
+    T = {}
+    for w in who:
+        q = [r for r in R if r['key'][0] == w]
+        v = np.array([r['score'] for r in q])
+        # 对手坐在另一个出生点，所以和“同一出生点上没有性子的她”比
+        z = np.mean([(np.array(r['me']) - foe[r['key'][1], 1 - r['key'][3]][0]) / sd for r in q], 0)
+        T[w] = v.mean(), 1.96 * v.std() / len(v) ** 0.5, float(np.sqrt((z**2).mean())), z, len(v)
+    return T
+
+
+NAMES = '钱 一级矿 二级矿 三级矿 工程兵 陆军厂 空军厂 船厂 能造重坦 陆军 空军 船 炮塔'.split()
+
+
+def tell(z, n=5):
+    i = np.argsort(-np.abs(z))[:n]
+    return '，'.join(f'{LOOK[k // 13] // 60} 分{NAMES[k % 13]}{z[k]:+.1f}' for k in i)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('out')
+    p.add_argument('--each', type=int, default=60, help='每种大小几个性子')
+    p.add_argument('--jobs', type=int, default=4)
+    p.add_argument('--cloud', type=float, default=0)
+    a = p.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    f = a.out + '/性子.npz'
+    if not os.path.exists(f):
+        sd = spread()
+        r = np.random.default_rng(2026)
+        size = np.repeat(SIZES, [a.each // 3] + [a.each] * (len(SIZES) - 1))
+        W = r.normal(size=(len(size), 3, A)) * size[:, None, None] / np.maximum(sd, 0.3)
+        W[:, :, sd < 1e-3] = 0  # 各选项都一样的特征，偏好没有意义
+        np.savez(f, W=W, size=size, sd=sd)
+    z = np.load(f)
+    W, size = z['W'], z['size']
+    if a.cloud:
+        cloud.SKIP += ['*.buys', '*.fields', '*.done.csv', '*deeds.csv']
+        cloud.start(a.cloud)
+    L = open(a.out + '/结果.txt', 'a')
+    say = lambda *x: (print(*x, flush=True), print(*x, file=L, flush=True))
+    t0, who = time.time(), list(range(len(W)))
+    R = stage(a.out, '海选', who, W, [70000], a.jobs)
+    T = table(R, who)
+    say(f'海选 {len(R)} 局，{time.time() - t0:.0f} 秒。对手是没有性子的她自己，50% = 一样强')
+    for s in SIZES:
+        q = [T[w] for w in who if size[w] == s]
+        v = np.array([x[0] for x in q])
+        say(
+            f'  性子 {s}：{len(q)} 个，平均得分 {100 * v.mean():.0f}%，最好 {100 * v.max():.0f}%，运营差多远 {np.mean([x[2] for x in q]):.2f}'
+        )
+    real = [w for w in who if size[w] > 0.1]
+    best = sorted(real, key=lambda w: -T[w][0])[:40]
+    R2 = stage(a.out, '复赛', best, W, [71000, 71001], a.jobs)
+    T2 = table(R2, best)
+    say(
+        f'复赛 {len(R2)} 局（新题）：海选前 40 名平均 {100 * np.mean([T[w][0] for w in best]):.0f}% → {100 * np.mean([T2[w][0] for w in best]):.0f}%'
+    )
+    # 决赛一半看强不强，一半看“不输的里面谁最不一样”
+    strong = sorted(best, key=lambda w: -T2[w][0])[:5]
+    odd = sorted([w for w in best if T2[w][0] >= 0.48 and w not in strong], key=lambda w: -T2[w][2])[:5]
+    R3 = stage(a.out, '决赛', strong + odd, W, list(range(72000, 72023)), a.jobs)
+    T3 = table(R3, strong + odd)
+    say(f'决赛 {len(R3)} 局（新题）')
+    for w in strong + odd:
+        s, e, d, zz, n = T3[w]
+        say(
+            f'  {"强" if w in strong else "怪"} 第 {w} 号（{size[w]}）：{100 * s:.0f}% ±{100 * e:.0f}（{n} 局），差多远 {d:.2f}；{tell(zz)}'
+        )
+
+
+if __name__ == '__main__':
+    main()
