@@ -60,7 +60,7 @@ final class General {
         world = new World(b);
         leads = !f.equals("watch");
         urge = Buyer.whim(System.getProperty("rwbrain.urge." + b.me.k, ""), C);
-        cuts = Buyer.cuts(b.me.k);
+        cuts = Buyer.cuts(b.me.k, urge);
         heat = Double.parseDouble(System.getProperty("rwbrain.calm." + b.me.k, "1"));
         if (leads && !f.equals("random")) try {
                 mind = World.Mind.load(new File(f));

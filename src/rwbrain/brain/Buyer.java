@@ -46,8 +46,8 @@ final class Buyer {
         this.b = b;
         heat = Double.parseDouble(System.getProperty("rwbrain.heat." + b.me.k, System.getProperty("rwbrain.heat", "1")));
         mania = System.getProperty("rwbrain.mania." + b.me.k, "");
-        cuts = cuts(b.me.k);
         whim = whim(System.getProperty("rwbrain.whim." + b.me.k, ""), A);
+        cuts = cuts(b.me.k, whim);
         world = new World(b);
         if (World.Mind.is(mind)) {
             try {
@@ -223,25 +223,32 @@ final class Buyer {
     /**
      * A temper for the whole game: how much each plain fact of a choice is liked, for the first 4 minutes, until 10, and after.
      * Random numbers without names or meaning; they make her try one coherent idea per game instead of trembling at every single
-     * purchase (bench/whims.py). -Drwbrain.whim.N = 3 x A numbers.
+     * purchase (bench/whims.py). -Drwbrain.whim.N = 3 x A numbers. With other -Drwbrain.cuts.N (seconds) there can be any number
+     * of parts: a change of plan in the middle of a game.
      */
     private final float[][] whim;
+    private final int[] cuts;
     static float[][] whim(String s, int n) {
         if (s.isEmpty()) return null;
         String[] v = s.split(",");
-        if (v.length != 3 * n) throw new IllegalArgumentException("a whim needs " + 3 * n + " numbers, not " + v.length);
-        float[][] r = new float[3][n];
+        if (v.length % n != 0) throw new IllegalArgumentException("a whim needs parts of " + n + " numbers, not " + v.length);
+        float[][] r = new float[v.length / n][n];
         for (int k = 0; k < v.length; k++) r[k / n][k % n] = Float.parseFloat(v[k]);
         return r;
     }
-    /** The seconds at which a temper moves on to its next part. -Drwbrain.cuts.N */
-    static int[] cuts(int team) {
+    /** The ticks at which a temper moves on to its next part. */
+    static int[] cuts(int team, float[][] whim) {
         String[] p = System.getProperty("rwbrain.cuts." + team, "240,600").split(",");
-        return new int[] {60 * Integer.parseInt(p[0]), 60 * Integer.parseInt(p[1])};
+        if (whim != null && whim.length != p.length + 1)
+            throw new IllegalArgumentException(whim.length + " parts of a whim, but " + p.length + " cuts");
+        int[] r = new int[p.length];
+        for (int k = 0; k < r.length; k++) r[k] = 60 * Integer.parseInt(p[k]);
+        return r;
     }
-    private final int[] cuts;
     static float likes(float[][] whim, int[] cuts, float[] f, int tick) {
-        float[] w = whim[tick < cuts[0] ? 0 : tick < cuts[1] ? 1 : 2];
+        int at = 0;
+        while (at < cuts.length && tick >= cuts[at]) at++;
+        float[] w = whim[at];
         float q = 0;
         for (int k = 0; k < w.length; k++) q += w[k] * f[k];
         return q;
