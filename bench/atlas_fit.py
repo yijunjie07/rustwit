@@ -174,7 +174,8 @@ class Chart:
 def habits(R, dim):
     """打法 → 行为：每个方向让她多做什么、少做什么（每局的波动为 1）"""
     Z = np.array([z for r in R for z in r['z']])
-    Y = np.array([(r['me'][t] or [np.nan] * 39) + (r['go'][t] or [np.nan] * 43) for r in R for t in (0, 1)], float)
+    n = max(len(q) for r in R[:50] for q in r['me'] if q)
+    Y = np.array([(r['me'][t] or [np.nan] * n) + (r['go'][t] or [np.nan] * 43) for r in R for t in (0, 1)], float)
     who = np.array([(r['map'], t) for r in R for t in (0, 1)], dtype=object)
     B = np.zeros((dim, Y.shape[1]))
     for k in range(Y.shape[1]):
@@ -189,6 +190,6 @@ def habits(R, dim):
 
 def tell(v, n=6):
     """一串行为变化说成人话"""
-    names = [f'{t // 60} 分{whims.NAMES[c]}' for t in whims.LOOK for c in range(13)]
+    names = [f'{t // 60} 分{whims.NAMES[c]}' for t in whims.LOOK for c in range((len(v) - 43) // 3)]
     names += [f'{t}{g}' for t in ('开局', '中期', '后期') for g in whims.GO] + ['第一次过半场']
     return '，'.join(f'{names[k]}{v[k]:+.1f}' for k in np.argsort(-np.abs(v))[:n])
