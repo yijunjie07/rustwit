@@ -29,27 +29,41 @@ def say(*x):
 
 
 WORK = r'''#!/bin/bash
-# work.sh 批次目录 同时几局 up|down|mid 第几次交
-export R=$1 O=$3 K=$1/claim-$4 H=$(dirname "$1") W=$(mktemp -d /tmp/rw.XXXXXX); trap 'rm -rf $W' EXIT
-mkdir $W/jre $W/f; tar xzmf $H/jre.tgz -C $W/jre --strip-components=1; . $R/need.sh
-tar xzmf $H/$GAME -C $W; tar xzmf $H/$BUILD -C $W; tar xzmf $R/jobs.tgz -C $W; for x in $FILES; do cp $H/f-$x $W/f/$x; done
-export N=$(ls $W/jobs | wc -l)
+# relay.sh 同时几局 up|down|mid 哪条道：打完一批直接接下一批，不用重新排队。now-道 里写着现在打哪一批
+export O=$2 H=$(cd "$(dirname "$0")" && pwd) W=$(mktemp -d /tmp/rw.XXXXXX); trap 'rm -rf $W' EXIT
+mkdir $W/jre $W/f; tar xzmf $H/jre.tgz -C $W/jre --strip-components=1
+take() { # 接新的一批；还是老的那批、或者没传好，就不接
+  local t n; read -r t n 2>/dev/null < $H/now-$1 || return 1
+  [[ "$t $n" =~ ^r-[0-9a-f]{16}\ [0-9]+$ ]] && [ "$t $n" != "$SEEN" ] && [ -d $H/$t/claim-$n ] && [ -s $H/$t/need.sh ] || return 1
+  export R=$H/$t K=$H/$t/claim-$n; . $R/need.sh
+  if [ "$GAME $BUILD" != "$HAVE" ]; then
+    rm -rf $W/game $W/build; HAVE=; tar xzmf $H/$GAME -C $W && tar xzmf $H/$BUILD -C $W || return 1; HAVE="$GAME $BUILD"
+  fi
+  rm -rf $W/jobs; tar xzmf $R/jobs.tgz -C $W || return 1
+  for x in $FILES; do [ -e $W/f/$x ] || { cp $H/f-$x $W/f/.$x && mv $W/f/.$x $W/f/$x; } || return 1; done
+  export N=$(ls $W/jobs | wc -l); [ $N -gt 0 ] && SEEN="$t $n"
+}
 next() { # 领下一局：领过的总是连着的；以前打完的、别的区域打完的都跳过
   [ $SECONDS -gt 420 ] && return 1 # 作业只申请 10 分钟，容易插进空档；没打完的由后面的作业接着打
-  local i k=$(ls $K | wc -l)
+  local i k=$(ls $K 2>/dev/null | wc -l)
   while [ $k -lt $N ]; do
+    [ -d $K ] || return 1 # 这一批已经收工，文件夹删了
     if mkdir $K/$k 2>/dev/null; then case $O in up) i=$k;; mid) i=$(((k+N/2)%N));; *) i=$((N-1-k));; esac; i=$(printf %05d $i); [ -e $R/done/$i.tgz ] || grep -qs $i $R/skip || { echo $i; return 0; }; fi; k=$((k+1))
   done; return 1
 }
 loop() {
   local i d a x; while i=$(next); do
-    d=$W/run/$i; mkdir -p $d; ln -s $W/game/* $d/; a=()
+    d=$W/run/$i-$1; mkdir -p $d; ln -s $W/game/* $d/; a=()
     while IFS= read -r x; do x=${x//'{D}'/$d}; x=${x//'{B}'/$W/build}; x=${x//'{F}'/$W/f}; a+=("$x"); done < $W/jobs/$i
-    (cd $d; mkdir -p log; timeout 170 $W/jre/bin/java "${a[@]}" > out.txt 2>&1; tar czf $R/done/$i.part$$-$1 $SKIP out.txt log && mv $R/done/$i.part$$-$1 $R/done/$i.tgz)
+    (cd $d; mkdir -p log; timeout 170 $W/jre/bin/java "${a[@]}" > out.txt 2>&1; [ -d $R/done ] && tar czf $R/done/$i.part$$-$1 $SKIP out.txt log && mv $R/done/$i.part$$-$1 $R/done/$i.tgz)
     rm -rf $d
   done
 }
-for p in $(seq $2); do loop $p & done; wait; echo "用时 $SECONDS 秒"; times
+idle=0 most=20 # 一来就没活：等 20 秒就走；打完一批：等下一批最多 75 秒
+while [ $SECONDS -lt 420 ]; do
+  if take $3; then echo "接 $SEEN：第 $SECONDS 秒"; for p in $(seq $1); do loop $p & done; wait; idle=0 most=75
+  else [ $idle -ge $most ] && break; sleep 3; idle=$((idle+3)); fi
+done; echo "用时 $SECONDS 秒"; times
 '''
 
 
@@ -214,7 +228,9 @@ class Place:
                 break
         else:
             raise RuntimeError('交作业的接口连不上')
-        s.jobs, s.have, s.full, s.room = [], None, False, 6
+        s.jobs, s.have, s.full, s.room, s.mine = [], None, False, 6, set()  # mine：这一批新交的
+        s.logs = s.home + '/logs'
+        s.adopt()
 
     q = staticmethod(lambda p: urllib.parse.quote(p, safe=''))
 
@@ -272,55 +288,61 @@ class Place:
         r = web('GET', f'{s.hpc}view/walltime/users/{s.user}', s.h)
         return float(r['data']) / 3600 if good(r) else None
 
-    def submit(s, R, n, turn):
+    def submit(s, n):
         """最多交 n 个：小的先交；正在排队或在跑的不重复占名额。
         先只交 6 个，跑起来一大半了再加：没轮到就取消的作业，平台会算成失败"""
         n = min(n, s.room - len(s.jobs))
         free, s.full = list(s.most), False
         for _, c in s.jobs:
-            free.remove(c)
+            if c in free:
+                free.remove(c)
         for cores in free[: max(0, n)]:
             job = dict(
-                GAP_CMD_FILE=f'bash {R}/work.sh {R} {cores} {s.way} {turn}',
+                GAP_CMD_FILE=f'bash {s.home}/{RELAY} {cores} {s.way} {LANE}',
                 GAP_NNODE='1',
                 GAP_NODE_STRING='',
                 GAP_SUBMIT_TYPE='cmd',
             )
-            job.update(GAP_JOB_NAME='rustwit', GAP_WORK_DIR=R, GAP_QUEUE=s.queue, GAP_NPROC=str(cores), GAP_PPN='', GAP_NGPU='')
+            job.update(
+                GAP_JOB_NAME=f'rustwit-{LANE}-{cores}',
+                GAP_WORK_DIR=s.logs,
+                GAP_QUEUE=s.queue,
+                GAP_NPROC=str(cores),
+                GAP_PPN='',
+                GAP_NGPU='',
+            )
             job.update(GAP_NDCU='', GAP_WALL_TIME='00:10:00', GAP_EXCLUSIVE='', GAP_APPNAME='BASE', GAP_MULTI_SUB='')
-            job.update(GAP_STD_OUT_FILE=R + '/out.%j', GAP_STD_ERR_FILE=R + '/err.%j', GAP_SCHEDULER_OPT_WEB='')
+            job.update(GAP_STD_OUT_FILE=s.logs + '/out.%j', GAP_STD_ERR_FILE=s.logs + '/err.%j', GAP_SCHEDULER_OPT_WEB='')
             r = web('POST', s.hpc + 'apptemplates/BASIC/BASE/job', s.h, {'strJobManagerID': s.boss, 'mapAppJobInfo': job})
             if not good(r):
                 s.full = 'submit job limit' in str(r.get('msg'))
                 TALK(f'  {s.name}只交上 {len(s.jobs)} 个作业：{"名额满了" if s.full else str(r.get("msg"))[:120]}')
                 break
             s.jobs.append((str(r['data']), cores))
+            s.mine.add(str(r['data']))
 
     def states(s):
         with ThreadPoolExecutor(6) as ex:
             r = list(ex.map(lambda j: web('GET', s.hpc + 'jobs/' + j[0], s.h), s.jobs))
         return [(q.get('data') or {}).get('jobStatus') or '?' if good(q) else '?' for q in r]
 
-    def busy(s, R):
+    def busy(s):
         """看几个打完的作业：分到的核用满了没有"""
         r = []
-        for n in [n for n, _ in s.ls(R) if n.startswith('out.')][:6]:
-            t = s.get(f'{R}/{n}').decode('utf8', 'replace')
+        for n in sorted(s.mine - {j for j, _ in s.jobs})[-6:]:
+            t = s.get(f'{s.logs}/out.{n}').decode('utf8', 'replace')
             k, w, c = re.search(r'cores is: (\d+)', t), re.search(r'用时 (\d+) 秒', t), re.findall(r'(\d+)m([\d.]+)s', t)
             if k and w and int(w[1]) > 40:
                 r.append(f'{sum(int(a) * 60 + float(b) for a, b in c) / int(w[1]):.1f}/{k[1]}')
         return '用了几个核 ' + ' '.join(r) if r else ''
 
-    def adopt(s, tag):
-        """断线前交的作业，这次运行不知道编号：按文件夹认回来，好一起取消。不然轮到它时文件夹已经删了，会报错"""
+    def adopt(s):
+        """断线前同一条命令交的作业还在：认回来接着用，它们会自己接新的一批"""
         r = web('GET', f'{s.hpc}jobs?start=0&limit=60&strClusterIDList={s.boss}', s.h)
-        L = (r.get('data') or {}).get('list') or [] if good(r) else []
-        known = {j for j, _ in s.jobs}
-        s.jobs += [
-            (str(j['jobId']), 4)
-            for j in L
-            if j['jobStatus'] in ('statQ', 'statR') and j['workDir'].endswith('/' + tag) and str(j['jobId']) not in known
-        ]
+        for j in (r.get('data') or {}).get('list') or [] if good(r) else []:
+            m = re.fullmatch(f'rustwit-{LANE}-(\\d+)', str(j.get('jobName')))
+            if m and j['jobStatus'] in ('statQ', 'statR'):
+                s.jobs.append((str(j['jobId']), int(m[1])))
 
     def cancel(s):
         """只取消自己交的作业"""
@@ -359,6 +381,9 @@ def game():
 
 
 sha = lambda b: hashlib.sha256(b).hexdigest()[:16]
+RELAY = f'relay-{sha(WORK.encode())}.sh'
+FINISHED = []  # 这个程序里已经打完的题单
+LANE = sha(repr(sys.argv).encode())[:8]  # 同一条命令一条道：断了再来，接的还是自己的作业；两件事同时打也不会拿错
 WAIT, LOCK, ALL, LIMIT, CACHE, START = [], threading.Lock(), [], [0], {}, {}
 
 
@@ -439,27 +464,41 @@ def batch(B):
     need = f"GAME={names[0]} BUILD={names[1]} FILES='{' '.join(sorted(set(F.values())))}'\n"
     need += "SKIP='" + ' '.join(f'--exclude={q}' for q in SKIP) + "'; export SKIP\n"
     turn = str(int(t0))
-    tag = 'r-' + sha(text + repr(names).encode())  # 同一份题单总是同一个文件夹：断了再来，打完的不用重打
+    # 同一份题单总是同一个文件夹：断了再来，打完的不用重打。
+    # 这次已经打完过的，换个名字：平台删旧文件夹会慢一步，用老名字会把新的也删掉
+    key = text + repr(names).encode()
+    again = FINISHED.count(sha(key))
+    tag = 'r-' + sha(key + (b'%d' % again if again else b''))
     box = f'{P}/数据/超算/{tag}'
     os.makedirs(box, exist_ok=True)
-    for n, b in {**big, 'jobs.tgz': tgz(J), 'work.sh': WORK.encode(), 'need.sh': need.encode()}.items():
+    for n, b in {
+        **big,
+        'jobs.tgz': tgz(J),
+        RELAY: WORK.encode(),
+        'need.sh': need.encode(),
+        'now': f'{tag} {turn}\n'.encode(),
+    }.items():
         open(f'{box}/{n}', 'wb').write(b)
 
     def send(p):
         R = f'{p.home}/{tag}'
-        for q in ('/claim-' + turn, '/done'):
-            p.mkdir(R + q)
+        for q in (R + '/claim-' + turn, R + '/done', p.logs):
+            p.mkdir(q)
+        p.mine = set()
         have = dict(p.ls(p.home))
         L = [(f'{box}/{n}', p.home, n) for n, b in big.items() if have.get(n) != len(b)]
         if have.get('jre.tgz') != os.path.getsize(JRE):
             L.append((JRE, p.home, 'jre.tgz'))
-        L += [(f'{box}/{n}', R, n) for n in ('jobs.tgz', 'work.sh', 'need.sh')]
+        if have.get(RELAY) != len(WORK.encode()):
+            L.append((f'{box}/{RELAY}', p.home, RELAY))
+        L += [(f'{box}/{n}', R, n) for n in ('jobs.tgz', 'need.sh')]
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(lambda q: p.put(*q), L))
+        p.put(f'{box}/now', p.home, f'now-{LANE}')  # 都传好了才挂牌，等着的作业马上来接
         old = [n for n, _ in p.ls(R + '/done') if n.endswith('.tgz')]
         if old:
             say(f'  {p.name}上次已经打完 {len(old)} 局')
-        p.submit(R, -(-(len(B) - len(old)) // 8), turn)
+        p.submit(-(-(len(B) - len(old)) // 8) - len(p.jobs))
 
     left, seen, lock, by = set(range(len(B))), set(), threading.Lock(), {p.name: 0 for p in ALL}
 
@@ -510,16 +549,16 @@ def batch(B):
                     list(ex.map(lambda n: fetch(p, n), new))
                     if time.time() - look > 60:
                         look = time.time()
-                        s, had = p.states(), len(p.jobs)
+                        s, had = p.states(), {j for j, _ in p.jobs} & p.mine
                         p.jobs = [j for j, q in zip(p.jobs, s) if q in ('statR', 'statQ', 'statH', 'statW', 'statS', '?')]
-                        dead += had - len(p.jobs)
+                        dead += len(had - {j for j, _ in p.jobs})  # 上一批留下的到点收工，不算挂
                         if s.count('statR') * 2 >= len(p.jobs):  # 轮得到，就多交
                             p.room = min(20, p.room + 7)
                         if dead >= 5 and not mine:
                             say(f'!! {p.name}：{dead} 个作业都结束了，一局也没打完，不再交了')
                             break
                         if len(p.ls(f'{p.home}/{tag}/claim-{turn}')) < len(B):  # 还有没领的局：补交
-                            p.submit(f'{p.home}/{tag}', -(-len(left) // 8) - len(p.jobs), turn)
+                            p.submit(-(-len(left) // 8) - len(p.jobs))
                         idle = 0 if new or p.jobs or p.full else idle + 1  # 名额被别的批次占满时接着等
                         if idle > 1:
                             break  # 作业都结束了，也没有新成绩
@@ -538,24 +577,24 @@ def batch(B):
                 except Exception as x:
                     say(f'  {p.name}取成绩出了点问题，接着取：{x!r}'[:200])
                     time.sleep(5)
-        p.cancel()
 
     try:
         with ThreadPoolExecutor(len(ALL)) as ex:
             list(ex.map(watch, ALL))
     finally:
-        for p in ALL:
-            p.adopt(tag)
-            p.cancel()
+        if left:  # 没打完就出了事：都取消。打完了就留着，它们会接下一批；没有下一批，过一分钟自己走
+            for p in ALL:
+                p.cancel()
     say(
         f'  超算 {len(B) - len(left)} 局 {time.time() - t0:.0f} 秒（{"，".join(f"{k} {v}" for k, v in by.items())}）；累计 {spent():.1f} 核时'
     )
     for p in ALL:
-        busy = p.busy(f'{p.home}/{tag}')
+        busy = p.busy()
         if busy:
             say(f'    {p.name}：{busy}')
     subprocess.run(['rm', '-rf', box])
     if not left:
+        FINISHED.append(sha(key))
         for p in ALL:
             web('POST', f'{p.disk}remove?paths={p.q(p.home + "/" + tag)}&recursive=true', p.h)
     return [B[k] for k in sorted(left)]
