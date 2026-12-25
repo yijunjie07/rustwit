@@ -166,6 +166,7 @@ public final class Brain {
     private void step(int tick) {
         if (tick < next) return;
         next = tick + 10;
+        eyes.together = g.allies > .5f;
         eyes.scan(tick);
         if (eyes.home == null && eyes.builders.isEmpty()) return;
         if (tick >= nextTerrain) {

@@ -1,5 +1,6 @@
 package rwbrain.brain;
 
+import com.corrodinggames.rts.game.units.am;
 import com.corrodinggames.rts.game.units.y;
 import java.io.*;
 import java.util.*;
@@ -22,7 +23,7 @@ final class General {
         final List<y> us = new ArrayList<y>();
         int kind, role, asked = -9999, since;
         float x, y, power, spread, foes, strength; // foes, strength: when it was last asked
-        boolean there;
+        boolean there, ally;
         y lead;
         Option goal;
     }
@@ -168,7 +169,48 @@ final class General {
                 middle(p);
             }
         for (Squad s : squads)
-            if (s.goal != null && s.goal.squad != null && (s.goal.squad == s || !squads.contains(s.goal.squad))) s.goal = null;
+            if (s.goal != null && s.goal.squad != null
+                    && (s.goal.squad == s || !squads.contains(s.goal.squad) && !pals.containsValue(s.goal.squad)))
+                s.goal = null;
+    }
+    /** The main body of each ally's army, as one more squad that could be joined. */
+    private final Map<Integer, Squad> pals = new LinkedHashMap<Integer, Squad>();
+    private int met = -9999;
+    private void meet(int tick) {
+        if (!b.eyes.together || tick - met < 60) return;
+        met = tick;
+        Map<Integer, List<am>> by = new LinkedHashMap<Integer, List<am>>();
+        for (am u : b.eyes.friends) {
+            if (Info.of(u).flies || Info.of(u).naval) continue;
+            List<am> l = by.get(u.bX.k);
+            if (l == null) by.put(u.bX.k, l = new ArrayList<am>());
+            l.add(u);
+        }
+        pals.keySet().retainAll(by.keySet());
+        for (Map.Entry<Integer, List<am>> e : by.entrySet()) {
+            List<am> l = e.getValue();
+            float best = -1;
+            am mid = null;
+            for (int i = 0; i < l.size(); i += Math.max(1, l.size() / 24)) {
+                float p = 0;
+                for (am o : l)
+                    if (Game.d2(o.eo, o.ep, l.get(i).eo, l.get(i).ep) < 350 * 350) p += Info.power(o);
+                if (p > best) {
+                    best = p;
+                    mid = l.get(i);
+                }
+            }
+            if (best < 700) {
+                pals.remove(e.getKey());
+                continue;
+            }
+            Squad s = pals.get(e.getKey());
+            if (s == null) pals.put(e.getKey(), s = new Squad());
+            s.ally = true;
+            s.x = mid.eo;
+            s.y = mid.ep;
+            s.power = best;
+        }
     }
     /** A new squad takes up the second temper as long as too little of its kind does. */
     private int role(int kind, float power) {
@@ -259,6 +301,7 @@ final class General {
         add(r, s, HOME, rx, ry, 0, 0, true, null, true);
         for (Squad o : squads)
             if (o != s) add(r, s, SQUAD, o.x, o.y, 0, 0, true, o, true);
+        for (Squad o : pals.values()) add(r, s, SQUAD, o.x, o.y, 0, 0, true, o, true);
         add(r, s, BASE, b.enemyX, b.enemyY, 0, 0, Game.visible(b.me, b.enemyX, b.enemyY), null, true);
         around(r, s, BASE, b.enemyX, b.enemyY, 0, 0, Game.visible(b.me, b.enemyX, b.enemyY));
         // what we remember of theirs, one place for things standing together
@@ -394,6 +437,8 @@ final class General {
                 else if (q.goal != null && Game.d2(q.goal.x, q.goal.y, o.x, o.y) < 300 * 300)
                     coming += q.power;
             }
+            for (Squad q : pals.values())
+                if (Game.d2(q.x, q.y, o.x, o.y) < 420 * 420) friends += q.power;
             if (o.side == 0)
                 for (int i = 1; i < 4; i++)
                     way = Math.max(way, e.danger(s.x + (o.x - s.x) * i / 4, s.y + (o.y - s.y) * i / 4, 350, tick));
@@ -464,6 +509,7 @@ final class General {
     // ---------- one question a second ----------
     void step(int tick) {
         if (b.eyes.home == null) return;
+        meet(tick);
         gather();
         if (tick >= think && !squads.isEmpty()) {
             think = tick + (int) b.g.ask;
@@ -526,6 +572,14 @@ final class General {
     /** What the squads are up to, for the review: only plain facts about the order, and only the ones that matter. */
     private void say(Squad s, Option o, int tick) {
         if (tick - spoke < 60 * 10 || s.power < Math.max(1000, b.eyes.armyPower * .15f) || !o.fight) return;
+        if (o.squad != null && o.squad.ally && !"队友".equals(told)) {
+            told = "队友";
+            spoke = toldAt = tick;
+            b.story.tell(tick,
+                    "派 " + s.us.size() + " 个兵（约 " + (int) s.power + "）去和队友的部队会合（队友约 " + (int) o.squad.power
+                            + "）");
+            return;
+        }
         String to = o.type == THEIR_MINE ? "对方的矿"
                 : o.type == BASE         ? "对方老家"
                 : o.type == FACTORY      ? "对方的工厂"

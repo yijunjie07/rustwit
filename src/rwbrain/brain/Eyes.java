@@ -23,6 +23,30 @@ final class Eyes {
                   army = new ArrayList<y>(), scouts = new ArrayList<y>(), air = new ArrayList<y>(), ships = new ArrayList<y>(),
                   ferries = new ArrayList<y>(), buildings = new ArrayList<y>(), turrets = new ArrayList<y>();
     final List<Seen> visible = new ArrayList<Seen>();
+    /** Do we care for our allies (Genes.allies)? Then: their fighting units, and everything else of theirs. */
+    boolean together;
+    final List<am> friends = new ArrayList<am>(), friendly = new ArrayList<am>();
+    private final Set<n> sides = new LinkedHashSet<n>();
+    private void allies(am[] us, int size) {
+        friends.clear();
+        friendly.clear();
+        sides.clear();
+        if (!together) return;
+        for (int k = 0; k < size; k++) {
+            am u = us[k];
+            if (!(u instanceof y) || u.bV || u.u() || u.bX == null || u.bX == me || u.bX.k < 0 || me.c(u.bX)) continue;
+            sides.add(u.bX);
+            Info i = Info.of(u);
+            (i.combat && u.bT() ? friends : friendly).add(u);
+        }
+    }
+    /** Allies share what they see, as they do for a human player. */
+    private boolean seen(am u) {
+        if (u.d((n) me)) return true;
+        for (n s : sides)
+            if (u.d(s)) return true;
+        return false;
+    }
     final LinkedHashMap<Long, Seen> memory = new LinkedHashMap<Long, Seen>();
     int unfinished;
     float armyPower;
@@ -48,12 +72,13 @@ final class Eyes {
         purse(tick);
         for (Seen s : memory.values()) s.visible = false;
         am[] us = am.bE.a();
+        allies(us, am.bE.size());
         for (int k = 0, size = am.bE.size(); k < size; k++) {
             am u = us[k];
             if (!(u instanceof y) || u.bV || u.u() || u.bX == null) continue;
             if (u.bX == me)
                 own((y) u);
-            else if (me.c(u.bX) && u.d((n) me) && u.cN == null)
+            else if (me.c(u.bX) && u.cN == null && seen(u))
                 enemy(u, tick);
         }
         if (home == null && !buildings.isEmpty()) home = buildings.get(0);
@@ -186,6 +211,8 @@ final class Eyes {
     float ownPower(float x, float y, float r) {
         float p = 0;
         for (y u : army)
+            if (Game.d2(u.eo, u.ep, x, y) < r * r) p += Info.power(u);
+        for (am u : friends)
             if (Game.d2(u.eo, u.ep, x, y) < r * r) p += Info.power(u);
         return p;
     }

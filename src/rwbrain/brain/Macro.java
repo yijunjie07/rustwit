@@ -123,6 +123,8 @@ final class Macro {
             if (Game.d2(j[0], j[1], p[0], p[1]) < 900) return false;
         for (Eyes.Seen s : b.eyes.memory.values())
             if (s.info.building && Game.d2(s.x, s.y, p[0], p[1]) < 900) return false;
+        for (com.corrodinggames.rts.game.units.am u : b.eyes.friendly)
+            if (Info.of(u).building && Game.d2(u.eo, u.ep, p[0], p[1]) < 900) return false;
         Integer a = avoid.get(i);
         return a == null || tick >= a;
     }

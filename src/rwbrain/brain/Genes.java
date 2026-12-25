@@ -44,6 +44,11 @@ final class Genes {
     float fund = 0;
     /** Above 0.5: factories and turrets may also be put up near the enemy, where nobody is known to look. */
     float hidden = 0;
+    /**
+     * Above 0.5: see what our allies have and see, leave their mines alone, count on them in a fight, and join them if she
+     * likes.
+     */
+    float allies = 0;
     // more numbers nobody ever questioned, for the big screening. Randomness of buying and leading, and seconds a squad keeps
     // to its order: 0 = as given on the command line
     float heat = 0, calm = 0, hold = 0;
