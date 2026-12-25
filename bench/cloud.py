@@ -210,7 +210,7 @@ class Place:
                 break
         else:
             raise RuntimeError('交作业的接口连不上')
-        s.jobs, s.have, s.full = [], None, False
+        s.jobs, s.have, s.full, s.room = [], None, False, 6
 
     q = staticmethod(lambda p: urllib.parse.quote(p, safe=''))
 
@@ -269,11 +269,13 @@ class Place:
         return float(r['data']) / 3600 if good(r) else None
 
     def submit(s, R, n, turn):
-        """最多交 n 个：小的先交；正在排队或在跑的不重复占名额"""
+        """最多交 n 个：小的先交；正在排队或在跑的不重复占名额。
+        先只交 6 个，跑起来一大半了再加：没轮到就取消的作业，平台会算成失败"""
+        n = min(n, s.room - len(s.jobs))
         free, s.full = list(s.most), False
         for _, c in s.jobs:
             free.remove(c)
-        for cores in free[:n]:
+        for cores in free[: max(0, n)]:
             job = dict(
                 GAP_CMD_FILE=f'bash {R}/work.sh {R} {cores} {s.way} {turn}',
                 GAP_NNODE='1',
@@ -496,6 +498,8 @@ def batch(B):
                         s, had = p.states(), len(p.jobs)
                         p.jobs = [j for j, q in zip(p.jobs, s) if q in ('statR', 'statQ', 'statH', 'statW', 'statS', '?')]
                         dead += had - len(p.jobs)
+                        if s.count('statR') * 2 >= len(p.jobs):  # 轮得到，就多交
+                            p.room = min(20, p.room + 7)
                         if dead >= 5 and not mine:
                             say(f'!! {p.name}：{dead} 个作业都结束了，一局也没打完，不再交了')
                             break

@@ -29,7 +29,7 @@ class Fake:
 
     def __init__(s, offline=0, broken=False, crowded=0):
         s.offline, s.broken, s.crowded = offline, broken, crowded  # 前几次传文件断网；作业一启动就挂；前几次名额被占满
-        s.jobs, s.full, s.sent, s.early, s.posts, s.done = [], False, False, 0, 0, 0
+        s.jobs, s.full, s.sent, s.early, s.posts, s.done, s.room = [], False, False, 0, 0, 0, 6
 
     def mkdir(s, d):
         pass
