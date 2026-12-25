@@ -3,7 +3,7 @@
 只看输赢，不写打法。对手：一半是原来的她，四分之一是自己，四分之一是别的性子。
 用法：RW_BUILD=…/build bench/foster.py 目录 --from 海选目录 --ids 340,374 --rounds 2 --games 2000 --cloud inf    断了用同一条命令接着练"""
 
-import argparse, gc, os, pickle, random, shutil, subprocess, sys, tempfile, time
+import argparse, fcntl, gc, os, pickle, random, shutil, subprocess, sys, tempfile, time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -166,6 +166,11 @@ def main():
         return learn(*a.learn[:4], int(a.learn[4]), a.gate)
     a.out = os.path.abspath(a.out)
     os.makedirs(a.out, exist_ok=True)
+    lock = open(a.out + '/锁', 'a')  # 同一个训练只许有一份：断线重连时，旧的那份可能还活着。程序一结束，锁自己就开
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit('!! 这个训练已经有一份在跑了，不再开第二份')
     L = open(a.out + '/结果.txt', 'a')
 
     def say(*x):
