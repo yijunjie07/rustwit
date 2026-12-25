@@ -387,7 +387,8 @@ def game():
 sha = lambda b: hashlib.sha256(b).hexdigest()[:16]
 RELAY = f'relay-{sha(WORK.encode())}.sh'
 FINISHED = []  # 这个程序里已经打完的题单
-LANE = sha(repr(sys.argv).encode())[:8]  # 同一条命令一条道：断了再来，接的还是自己的作业；两件事同时打也不会拿错
+# 同一条命令一条道：断了再来，接的还是自己的作业；两件事同时打也不会拿错。前一件事刚打完，想接着用它的作业，就写 RW_LANE=它的道
+LANE = os.environ.get('RW_LANE') or sha(repr(sys.argv).encode())[:8]
 WAIT, LOCK, ALL, LIMIT, CACHE, START = [], threading.Lock(), [], [0], {}, {}
 
 
