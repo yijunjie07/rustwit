@@ -97,7 +97,8 @@ def main():
     say = lambda x: (print(x, flush=True), print(x, file=note, flush=True))
     D = [(d, *m) for d in dict.fromkeys([*a.teach.split(','), a.map]) for m in moments(d)]
     X, y = np.array([m[4] for m in D]), np.array([m[5] for m in D], float)
-    who = np.array([hash((m[0], m[1]['k'])) % 5 for m in D])  # 同一局的不同时刻分在一起，裁判没见过它要评的局
+    names = sorted({m[0] for m in D})
+    who = np.array([(m[1]['k'] * 7 + names.index(m[0])) % 5 for m in D])  # 同一局的不同时刻分在一起，裁判没见过它要评的局
     P = np.zeros(len(D))
     for j in range(5):
         P[who == j] = Judge(X[who != j], y[who != j])(X[who == j])
@@ -106,9 +107,13 @@ def main():
     )
     C = [(P[i], m) for i, m in enumerate(D) if m[0] == a.map and 150 <= m[3] <= 480 and P[i] < a.low and m[5] == 1]
     r = np.random.default_rng(4)
-    C = [C[i] for i in r.permutation(len(C))[: a.take]]
     M, box, mu = atlas.Map(a.map), a.out + '/对局.jsonl', threading.Lock()
     done = {tuple(q['key']) for q in factory.rows(box)}
+    # 已经打过的时刻排在前面，不够再随机添新的
+    seen = {k[:3] for k in done if k[0] != 'why' and k[3] == 0}
+    num = {(m[1]['k'], m[2], m[3]): (P[i], m) for i, m in enumerate(D) if m[0] == a.map}
+    more = [C[i] for i in r.permutation(len(C)) if (C[i][1][1]['k'], C[i][1][2], C[i][1][3]) not in seen]
+    C = ([num[k] for k in sorted(seen) if k in num] + more)[: max(a.take, len(seen))]
 
     def one(j):
         n, luck, *at = j
