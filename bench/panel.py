@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""考官团：一个打法要和十种不同风格的对手都打，才算真的强。只打赢“原来的她”，可能只是更会打她。
+"""考官团：一个打法要和十来种不同风格的对手都打，才算真的强。只打赢“原来的她”，可能只是更会打她。
 用法：RW_BUILD=…/build bench/panel.py 目录 --who 打法册.npz --atlas 地图目录 --first 500000 --seeds 6 [--only 名字,名字] [--foes 考官,考官] [--cloud inf]
 打法册：名字 → 一个点；“名字|图|出生点” → 只在那里用的点（看地图选打法）。不在册子里的名字“她”= 原来的她
 每局都存，断了用同一条命令接着打；考过的不重打"""
@@ -24,10 +24,11 @@ FOES = {
     '手写断矿': ('', False, 'raid=0.25,raidSize=4,light=6', None),
     '340 改': (general.BRAIN, True, '', '340全'),
     '374 改': (general.BRAIN, True, '', '374走'),
+    '强10': (general.BRAIN, True, 'wing=1045,wingRisk=0.3842', '强10'),  # 第一代强点（2026-12-26）
     '原版1.8倍': 2,
     '原版3.7倍': 3,
 }
-TEMPERS = arena.P + '/数据/2026-12-25-改弱点/性子.npz'
+TEMPERS = general.B + '考官性子.npz'
 
 
 def seat(t, buy, lead, extra):
