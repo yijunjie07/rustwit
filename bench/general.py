@@ -5,7 +5,7 @@ bench/general.py copy 目录[,目录…] 输出.mind [--eyes 大脑.mind] [--epo
 bench/general.py test 指挥.mind [--seeds 23]    考试：两边一样的买兵和微操，一边她指挥，一边手写指挥；50% 就是一样强
 bench/general.py learn 目录 起点.mind [--rounds 3 --games 1000] [--cloud 核时]    自己和自己打，只看输赢；--cloud 是送到超算上打，最多用这么多核时"""
 
-import argparse, collections, gc, glob, os, pickle, random, shutil, sys, tempfile, time, zlib
+import argparse, collections, glob, os, pickle, random, shutil, sys, tempfile, time, zlib
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
@@ -284,6 +284,7 @@ def learn(out, start, rounds, n, lr, curious, jobs, gate, seeds):
         cloud.TALK(*x)
 
     referee.say = cloud.say = say
+    free = torch.mps.empty_cache if dev == 'mps' else lambda: None  # 显卡用过的内存要自己还
     raw = lambda r: f'{out}/指挥{r:03d}.mind'
     if not os.path.exists(raw(0)):
         for e in ('.pt', ''):
@@ -365,6 +366,7 @@ def learn(out, start, rounds, n, lr, curious, jobs, gate, seeds):
                     z = torch.cat([y.flatten() for y in z])
                     sums[q] = z if sums[q] is None else sums[q] + z
             way.append(torch.stack(sums).cpu().numpy())
+            free()
         way, like = np.array(way), []
         for q in range(len(lams)):
             z = []
@@ -403,6 +405,8 @@ def learn(out, start, rounds, n, lr, curious, jobs, gate, seeds):
                 op.step()
                 kl.append((q - 1 - d).detach().mean())
                 en.append(e.detach())
+                if len(kl) % 100 == 0:
+                    free()
                 if len(kl) % 20 == 0 and torch.stack(kl[-20:]).mean().item() > 0.03:
                     break
             far = torch.stack(kl[-20:]).mean().item()
@@ -423,8 +427,8 @@ def learn(out, start, rounds, n, lr, curious, jobs, gate, seeds):
         )
         grand.store(mind.cpu(), raw(r))
         os.remove(box)
-        del data, D, W, A, AT, P0, mind, op
-        gc.collect()
+        L.close()
+        os.execv(sys.executable, [sys.executable, '-u', *sys.argv])  # 每轮学完重启自己：不然第 1 轮以后一直占着 14 GB
     if seeds:
         say('对手写指挥：' + test(raw(rounds), seeds, jobs, 93000, '0.3'))
         say('对起点：' + test(raw(rounds), seeds, jobs, 94000, '0.3', raw(0)))
