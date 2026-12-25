@@ -14,11 +14,11 @@ import numpy as np
 
 import atlas, atlas_fit, cloud, factory, foster, general, panel
 
-FACTS = ['都一样', '陆路不通', '走路远', '直线远', '近矿多', '中间矿多', '第二口矿更近', '第三口矿更近', '图大']
+FACTS = ['都一样', '陆路不通', '走路远', '直线远', '近矿多', '中间矿多', '第二口矿更近', '第三口矿更近', '图大', '只有飞机能到']
 
 
 def phi(f):
-    """开局的朴素事实 → 9 个数，每个大约在 -2 到 2"""
+    """开局的朴素事实 → 10 个数，每个大约在 -2 到 2"""
     near = (f['near'] + [0] * 5)[:5]
     v = [1, 1 - f['land'], f['land'] * (min(f['way'], 6) - 2.3) / 1.5, (min(f['line'], 5) - 2.3) / 1.1]
     v += [
@@ -28,6 +28,7 @@ def phi(f):
         near[2] / 0.21,
         (min(f['size'], 4) - 1.3) / 1.1,
     ]
+    v.append(1 - max(f['hover'], f['land']))
     return np.clip(np.array(v, float), -2, 2)
 
 
@@ -104,9 +105,8 @@ def fit(M, R, F, say, lam=(300.0, None, 1000.0)):
     new = np.array([not q.get('old') for q in R])
 
     def pen(facts, water):
-        return np.r_[
-            np.full(D, lam[0]), np.full(D, water), np.full(D * (K - 2), facts), np.full(D, lam[2]), np.full(W.shape[1], 1.0)
-        ]
+        each = [np.full(D, lam[0] if k == 0 else water if k in (1, K - 1) else facts) for k in range(K)]
+        return np.concatenate([*each, np.full(D, lam[2]), np.full(W.shape[1], 1.0)])
 
     def miss(l):
         out = np.zeros(len(y))

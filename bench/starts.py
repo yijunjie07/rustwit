@@ -70,8 +70,8 @@ def near(D, p):
     return float(D[max(0, y - 2) : y + 3, max(0, x - 2) : x + 3].min())
 
 
-def facts(q, i, j, D):
-    """i 看 j：开局就公开的事实"""
+def facts(q, i, j, D, V):
+    """i 看 j：开局就公开的事实。D、V：从各出生点走陆路、开气垫（水陆都行）能到哪"""
     a, b = q['at'][i], q['at'][j]
     way, line = near(D[i], b), float(np.hypot(a[0] - b[0], a[1] - b[1]))
     A, B = (np.array([near(D[k], p) for p in q['pools']]) for k in (i, j))
@@ -82,6 +82,7 @@ def facts(q, i, j, D):
         way=min(way, 9000) / 1000,
         line=line / 1000,
         land=float(np.isfinite(way)),
+        hover=float(np.isfinite(near(V[i], b))),
         mine=float((d > 0.4).sum()),
         theirs=float((d < -0.4).sum()),
         middle=float((abs(d) <= 0.4).sum()),
@@ -102,15 +103,15 @@ def main():
             if not q or len(q['at']) < 2 or not q['ground']:
                 print('读不出：', q and q['map'])
                 continue
-            D = {k: walk(q['ground'], p) for k, p in q['at'].items()}
+            D, V = ({k: walk(q['ground'], p, ok) for k, p in q['at'].items()} for ok in ('.', '.~'))
             q['pairs'] = [
-                dict(spots=[i, j], me=facts(q, i, j, D), foe=facts(q, j, i, D))
+                dict(spots=[i, j], me=facts(q, i, j, D, V), foe=facts(q, j, i, D, V))
                 for i, j in itertools.combinations(sorted(q['at']), 2)
             ]
             L.append(q)
             w = [p['me']['way'] for p in q['pairs']]
             print(
-                f'{q["map"][:34]:<36}{q["size"]} 出生点 {len(q["at"])} 矿 {len(q["pools"])} 开局 {len(w)}，走路 {min(w):.1f}–{max(w):.1f}，陆路通 {sum(p["me"]["land"] for p in q["pairs"]):.0f}',
+                f'{q["map"][:34]:<36}{q["size"]} 出生点 {len(q["at"])} 矿 {len(q["pools"])} 开局 {len(w)}，走路 {min(w):.1f}–{max(w):.1f}，陆路通 {sum(p["me"]["land"] for p in q["pairs"]):.0f}，气垫通 {sum(p["me"]["hover"] for p in q["pairs"]):.0f}',
                 flush=True,
             )
     json.dump(L, open(out + '/开局.json', 'w'), ensure_ascii=False)
