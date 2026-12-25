@@ -86,18 +86,24 @@ def axes(out, src, n=20):
     )
 
 
-def widen(out, old, src, n=12, screen=False):
+def widen(out, old, src, n=12, screen=False, extra=None):
     """第二张地图：主轴和旧的一样，再加分工的轴（指挥那一半性子里，真正改变走法的方向）"""
     q, G = np.load(old + '/轴.npz'), [g for g in games(src) if g.get('go')]
     X = np.load(src + '/性子.npz')['W'].astype(float) / q['sd']
     U, s = ways(G, X[:, 123:], np.array([g['go'] for g in G], float))
+    Q = q['axes']
+    if extra:  # 别的办法算出来的好方向（标准化单位）：去掉现有的轴已经能表达的部分，剩下的当新轴
+        for v in np.load(extra)['dirs']:
+            v = v - Q @ (Q.T @ v)
+            Q = np.c_[Q, v / np.linalg.norm(v)]
     os.makedirs(out, exist_ok=True)
     wide = [(g, b, 1.6 if g == 'patience' else s_) for g, b, s_ in MORE_GENES]  # 攒钱的耐心最多试到一分钟左右
     wide += SCREEN if screen else []
     step = dict(gene=[g[0] for g in wide], base=[g[1] for g in wide], step=[g[2] for g in wide])
     np.savez(
         out + '/轴.npz',
-        **{k: q[k] for k in q.files if k not in ('role', 'facts', 'yes')},
+        **{k: q[k] for k in q.files if k not in ('role', 'facts', 'yes', 'axes')},
+        axes=Q,
         role=U[:, :n],
         facts=7,
         yes=YES4,
@@ -264,6 +270,7 @@ def main():
     p.add_argument('--far', type=float, default=15, help='离出发点最远多少')
     p.add_argument('--switch', type=float, default=0)
     p.add_argument('--center')
+    p.add_argument('--extra', help='widen：别的办法算出来的好方向，也当成轴')
     p.add_argument('--screen', action='store_true', help='widen：再加十几个写死的数字')
     p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--cloud', type=float, default=0)
@@ -271,7 +278,7 @@ def main():
     if a.what == 'axes':
         return axes(a.out, a.src)
     if a.what == 'widen':
-        return widen(a.out, a.old, a.src, screen=a.screen)
+        return widen(a.out, a.old, a.src, screen=a.screen, extra=a.extra)
     if a.what == 'play':
         if a.cloud:
             cloud.SKIP += ['*.buys', '*.fields', '*.grounds', '*.done.csv', '*deeds.csv']
