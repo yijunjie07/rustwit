@@ -46,7 +46,7 @@ final class Buyer {
         this.b = b;
         heat = Double.parseDouble(System.getProperty("rwbrain.heat." + b.me.k, System.getProperty("rwbrain.heat", "1")));
         mania = System.getProperty("rwbrain.mania." + b.me.k, "");
-        whim = whim(System.getProperty("rwbrain.whim." + b.me.k, ""));
+        whim = whim(System.getProperty("rwbrain.whim." + b.me.k, ""), A);
         world = new World(b);
         if (World.Mind.is(mind)) {
             try {
@@ -225,18 +225,18 @@ final class Buyer {
      * purchase (bench/whims.py). -Drwbrain.whim.N = 3 x A numbers.
      */
     private final float[][] whim;
-    private static float[][] whim(String s) {
+    static float[][] whim(String s, int n) {
         if (s.isEmpty()) return null;
         String[] v = s.split(",");
-        if (v.length != 3 * A) throw new IllegalArgumentException("a whim needs " + 3 * A + " numbers, not " + v.length);
-        float[][] r = new float[3][A];
-        for (int k = 0; k < v.length; k++) r[k / A][k % A] = Float.parseFloat(v[k]);
+        if (v.length != 3 * n) throw new IllegalArgumentException("a whim needs " + 3 * n + " numbers, not " + v.length);
+        float[][] r = new float[3][n];
+        for (int k = 0; k < v.length; k++) r[k / n][k % n] = Float.parseFloat(v[k]);
         return r;
     }
-    private float likes(Option o, int tick) {
+    static float likes(float[][] whim, float[] f, int tick) {
         float[] w = whim[tick < 4 * 3600 ? 0 : tick < 10 * 3600 ? 1 : 2];
         float q = 0;
-        for (int k = 0; k < A; k++) q += w[k] * o.f[k];
+        for (int k = 0; k < w.length; k++) q += w[k] * f[k];
         return q;
     }
     private String[][] leanings;
@@ -305,7 +305,7 @@ final class Buyer {
                 }
             o.p = q / heat;
             if (mania.length() > 0 || b.coach != null) o.p += loves(o, tick);
-            if (whim != null) o.p += likes(o, tick);
+            if (whim != null) o.p += likes(whim, o.f, tick);
             top = Math.max(top, o.p);
         }
         for (Option o : all) sum += o.p = Math.exp(o.p - top);

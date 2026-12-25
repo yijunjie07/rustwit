@@ -59,6 +59,7 @@ final class General {
         this.b = b;
         world = new World(b);
         leads = !f.equals("watch");
+        urge = Buyer.whim(System.getProperty("rwbrain.urge." + b.me.k, ""), C);
         heat = Double.parseDouble(System.getProperty("rwbrain.calm." + b.me.k, "1"));
         if (leads && !f.equals("random")) try {
                 mind = World.Mind.load(new File(f));
@@ -408,7 +409,7 @@ final class General {
         float[] x = see(s, tick);
         facts(s, all, tick);
         float[][] field = mind != null || Boolean.getBoolean("rwbrain.rows") ? world.look(tick) : null;
-        Option told = teach || !leads ? wanted(s, all) : null, own = leads ? choose(x, all, field) : told;
+        Option told = teach || !leads ? wanted(s, all) : null, own = leads ? choose(x, all, field, tick) : told;
         spent += System.nanoTime() - t0;
         asked++;
         if (teach || !leads) {
@@ -424,13 +425,19 @@ final class General {
         }
         s.there = arrived(s);
     }
-    private Option choose(float[] x, List<Option> all, float[][] field) {
+    /** A temper for the whole game, as in Buyer. -Drwbrain.urge.N = 3 x C numbers. */
+    private final float[][] urge;
+    private Option choose(float[] x, List<Option> all, float[][] field, int tick) {
         List<float[]> f = new ArrayList<float[]>();
         for (Option o : all) f.add(o.f);
         double[] q = mind == null ? new double[all.size()] : mind.run(field, x, f);
         double top = -1e9, sum = 0;
-        for (double v : q) top = Math.max(top, v / heat);
-        for (int k = 0; k < q.length; k++) sum += all.get(k).p = Math.exp(q[k] / heat - top);
+        for (int k = 0; k < q.length; k++) {
+            q[k] /= heat;
+            if (urge != null) q[k] += Buyer.likes(urge, all.get(k).f, tick);
+            top = Math.max(top, q[k]);
+        }
+        for (int k = 0; k < q.length; k++) sum += all.get(k).p = Math.exp(q[k] - top);
         double r = Math.random() * sum;
         Option pick = all.get(all.size() - 1);
         for (Option o : all)

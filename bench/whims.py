@@ -3,6 +3,7 @@
 每局给她一个随机的“性子”：对每种选择的朴素特征（多贵、多快、射程、是不是建筑……）各有一点整局不变的偏好，
 前 4 分钟、4 到 10 分钟、10 分钟以后各一套。全是随机数，不起名字，不写打法。对手是没有性子的她自己。
 先海选，再用新题复赛，最后用新题决赛：每一关都换题，免得把运气当本事。
+--army：第二批，双方都换上学出来的指挥，指挥也有性子（她才有可能快攻、牵制）。
 用法：RW_BUILD=…/build bench/whims.py 目录 --cloud inf    断了用同一条命令接着跑"""
 
 import argparse, json, os, shutil, sys, tempfile, time
@@ -18,6 +19,13 @@ A, LOOK = 41, (180, 360, 600)  # 第几秒看家底
 SIZES = (0.05, 0.3, 0.6, 1.0, 1.5)  # 性子多大；0.05 几乎没有，用来看纯运气能差多少；试过 3 以上：乱打，全输
 
 
+# 指挥各特征的波动，4 局量的
+URGE = np.array(
+    [0.24, 0.4, 0.35, 0.26, 0.24, 0.26, 0.15, 0.19, 0.17, 0.41, 0.17, 0.5, 0.32, 0.14, 0.52, 0.53, 0.66, 0.78, 1.18]
+    + [0.88, 0.61, 0.34, 0.87, 0.64, 0.69, 1.05, 0.52, 0.64, 0.45, 0.15, 0.07, 0.5, 0.41, 0.17, 0.5, 0.34, 0.66, 0.38]
+)
+
+
 def spread(n_games=6):
     """打几局，量每种特征在同一次选择里各选项差多少"""
     F = []
@@ -29,15 +37,25 @@ def spread(n_games=6):
     return np.sqrt(np.mean([f.var(0) for f in F], 0))
 
 
+ARMY = False  # 双方用学出来的指挥
+COLS = list(range(13))  # 看家底的哪几项；有指挥的性子时再加上“知道敌人几个矿”“多久没去敌人老家”
+
+
 def one(j, keep=False):
+    """whim：买兵的性子 3x41，后面可以接指挥的性子 3x38"""
     m, seed, whim, side = j
     a = argparse.Namespace(work=tempfile.mkdtemp(prefix='rww-', dir='/tmp'), min=25, plan='', versus='')
     x = ['-Drwbrain.rows=true', '-Drwbrain.early=4', f'-Drwbrain.guess={general.GUESS}']
     for t in (0, 1):
         x += [f'-Drwbrain.mind.{t}=fixed', f'-Drwbrain.buy.{t}={general.BRAIN}', f'-Drwbrain.heat.{t}=0.3']
         x += [f'-Drwbrain.micro.{t}={general.HANDS}']
+        if ARMY:
+            x += [f'-Drwbrain.general.{t}={general.B}指挥-模仿.mind', f'-Drwbrain.calm.{t}=0.3', '-Drwbrain.hold=8']
     if whim is not None:
-        x.append(f'-Drwbrain.whim.{side}=' + ','.join(f'{v:.2f}' for v in np.ravel(whim)))
+        v = [f'{q:.2f}' for q in np.ravel(whim)]
+        x.append(f'-Drwbrain.whim.{side}=' + ','.join(v[: 3 * A]))
+        if len(v) > 3 * A:
+            x.append(f'-Drwbrain.urge.{side}=' + ','.join(v[3 * A :]))
     a.extra = lambda _: x
     g = arena.play((m, seed, side or 0, 0, a))
     if keep:
@@ -48,7 +66,7 @@ def one(j, keep=False):
 
     def style(r):
         i = [min(np.searchsorted(r[:, 0], q), len(r) - 1) for q in LOOK]
-        return [round(float(v), 2) for v in r[i, records.H : records.H + 13].ravel()] if len(r) else None
+        return [round(float(v), 2) for v in r[i][:, [records.H + c for c in COLS]].ravel()] if len(r) else None
 
     return dict(
         error=g['error'],
@@ -94,22 +112,26 @@ def table(R, who):
     return T
 
 
-NAMES = '钱 一级矿 二级矿 三级矿 工程兵 陆军厂 空军厂 船厂 能造重坦 陆军 空军 船 炮塔'.split()
+NAMES = '钱 一级矿 二级矿 三级矿 工程兵 陆军厂 空军厂 船厂 能造重坦 陆军 空军 船 炮塔 找到的敌矿 没去敌家多久'.split()
 
 
 def tell(z, n=5):
     i = np.argsort(-np.abs(z))[:n]
-    return '，'.join(f'{LOOK[k // 13] // 60} 分{NAMES[k % 13]}{z[k]:+.1f}' for k in i)
+    return '，'.join(f'{LOOK[k // len(COLS)] // 60} 分{NAMES[k % len(COLS)]}{z[k]:+.1f}' for k in i)
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('out')
     p.add_argument('--each', type=int, default=60, help='每种大小几个性子')
+    p.add_argument('--army', help='第二批：指挥也有性子；后面写第一批的目录')
     p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--cloud', type=float, default=0)
     a = p.parse_args()
     os.makedirs(a.out, exist_ok=True)
+    if a.army:
+        global ARMY, SIZES, COLS
+        ARMY, SIZES, COLS = True, (0.05, 0.5, 1.0, 1.5, 2.0), COLS + [18, 21]
     f = a.out + '/性子.npz'
     if not os.path.exists(f):
         sd = spread()
@@ -117,6 +139,18 @@ def main():
         size = np.repeat(SIZES, [a.each // 3] + [a.each] * (len(SIZES) - 1))
         W = r.normal(size=(len(size), 3, A)) * size[:, None, None] / np.maximum(sd, 0.3)
         W[:, :, sd < 1e-3] = 0  # 各选项都一样的特征，偏好没有意义
+        if ARMY:  # 指挥的性子大小照 SIZES；买兵的性子：一半来自上一批复赛的前 20 名，一半新抽一个小的，另有两成没有
+            U = r.normal(size=(len(size), 3, 38)) * size[:, None, None] / np.maximum(URGE, 0.3)
+            old = np.load(a.army + '/性子.npz')['W']
+            R = [json.loads(l) for l in open(a.army + '/复赛.jsonl')]
+            T = table(R, {q['key'][0] for q in R})
+            good = sorted(T, key=lambda w: -T[w][0])[:20]
+            for w in range(len(size)):
+                x = r.random()
+                W[w] = (
+                    0 if size[w] < 0.1 or x < 0.2 else old[r.choice(good)] if x < 0.6 else W[w] / size[w] * r.choice([0.3, 0.6])
+                )
+            W = np.concatenate([W.reshape(len(size), -1), U.reshape(len(size), -1)], 1)
         np.savez(f, W=W, size=size, sd=sd)
     z = np.load(f)
     W, size = z['W'], z['size']
@@ -126,7 +160,7 @@ def main():
     L = open(a.out + '/结果.txt', 'a')
     say = lambda *x: (print(*x, flush=True), print(*x, file=L, flush=True))
     t0, who = time.time(), list(range(len(W)))
-    R = stage(a.out, '海选', who, W, [70000], a.jobs)
+    R = stage(a.out, '海选', who, W, [70000 + 5000 * ARMY], a.jobs)
     T = table(R, who)
     say(f'海选 {len(R)} 局，{time.time() - t0:.0f} 秒。对手是没有性子的她自己，50% = 一样强')
     for s in SIZES:
@@ -137,7 +171,7 @@ def main():
         )
     real = [w for w in who if size[w] > 0.1]
     best = sorted(real, key=lambda w: -T[w][0])[:40]
-    R2 = stage(a.out, '复赛', best, W, [71000, 71001], a.jobs)
+    R2 = stage(a.out, '复赛', best, W, [71000 + 5000 * ARMY, 71001 + 5000 * ARMY], a.jobs)
     T2 = table(R2, best)
     say(
         f'复赛 {len(R2)} 局（新题）：海选前 40 名平均 {100 * np.mean([T[w][0] for w in best]):.0f}% → {100 * np.mean([T2[w][0] for w in best]):.0f}%'
@@ -145,7 +179,7 @@ def main():
     # 决赛一半看强不强，一半看“不输的里面谁最不一样”
     strong = sorted(best, key=lambda w: -T2[w][0])[:5]
     odd = sorted([w for w in best if T2[w][0] >= 0.48 and w not in strong], key=lambda w: -T2[w][2])[:5]
-    R3 = stage(a.out, '决赛', strong + odd, W, list(range(72000, 72023)), a.jobs)
+    R3 = stage(a.out, '决赛', strong + odd, W, [72000 + 5000 * ARMY + k for k in range(23)], a.jobs)
     T3 = table(R3, strong + odd)
     say(f'决赛 {len(R3)} 局（新题）')
     for w in strong + odd:
