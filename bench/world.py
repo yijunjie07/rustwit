@@ -63,6 +63,18 @@ class Eye:
         return (w(z + E) - w(z - E)) / 2e-2
 
 
+def wander(g, M, far):
+    """在自己的打法附近乱试。一半的局什么都动一点；另一半只在一到三个方向上走得很远：
+    大脑原来的偏好很强，轻轻推一把改不过来（水图上还是造坦克），走远了才看得出这个方向有没有用"""
+    z = atlas.draw(g, M, far)
+    if g.random() < 0.5:
+        z[: M.n] = 0
+        near = M.n - 3 if g.random() < 0.4 else 0  # 最后三条是飞机、船、悬浮：以前从没试过，多给些机会，好不好还是看输赢
+        for k in g.choice(np.arange(near, M.n), int(g.integers(1, 4)), replace=False):
+            z[k] = round(float(g.choice([-1, 1]) * g.uniform(4, 16)), 2)
+    return z
+
+
 def table(M, R, F):
     """局 → 回归用的表。R：0 号位、1 号位各自的点（没有就是考官）和开局事实"""
     foes = sorted({q['foe'] for q in R if q.get('foe')})
@@ -157,7 +169,7 @@ def learn(a, M, B, say):
                 foe = foes[int(g.integers(len(foes)))]
             for t in (0, 1):
                 if foe is None or t == side:
-                    z[t] = M.fix(np.round(eye(f[t]) + atlas.draw(g, M, a.far + (5 if r == 0 else 0)), 2))
+                    z[t] = M.fix(np.round(eye(f[t]) + wander(g, M, a.far + (5 if r == 0 else 0)), 2))
             opt = [f'-Drwbrain.spots={i},{j}']
             if foe is None:
                 q = foster.play(
