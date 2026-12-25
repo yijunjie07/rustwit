@@ -52,6 +52,7 @@ def play(j):
                 result=g.get('result'),
                 me=[whims.style(q) for q in X],
                 go=[whims.march(f'{d}{t}.orders') for t in (0, 1)],
+                rows=X,
             )
         C, W = [[], []], [[], []]
         for t in (0, 1):

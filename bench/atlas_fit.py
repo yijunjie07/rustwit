@@ -45,6 +45,7 @@ def blocks(m, a, b, junk, maps, scale):
         '强弱': a - b,
         '走多远': a[:, I] * a[:, J] - b[:, I] * b[:, J],
         '看图': (D[:, :, None] * (a - b)[:, None]).reshape(len(a), -1),
+        '看座位': (D[:, :, None] * (a + b)[:, None]).reshape(len(a), -1),  # 同一张图，坐 0 号位和 1 号位各偏爱什么
         '相克': a[:, I2] * b[:, J2] - a[:, J2] * b[:, I2],
     }
     return F
@@ -74,6 +75,7 @@ GRID = {
     '强弱': [10, 30, 100, 300],
     '走多远': [300, 1000, 3000, 10000],
     '看图': [300, 1000, 3000, 10000],
+    '看座位': [300, 1000, 3000, 10000],
     '相克': [300, 1000, 3000, 10000],
 }
 
@@ -99,7 +101,7 @@ def fit(out, src=None):
     base = cross(F, y, use, lam, fold)
     val = np.arange(len(y)) < new  # 只在新打的局上算准不准
     print(f'只知道是哪张图：每局误差 {base[val].mean():.4f}')
-    for q in ('强弱', '走多远', '看图', '相克'):
+    for q in ('强弱', '走多远', '看图', '看座位', '相克'):
         best = min((cross(F, y, use + [q], {**lam, q: v}, fold)[val].mean(), v) for v in GRID[q])
         lam[q] = best[1]
         e = cross(F, y, use + [q], lam, fold)
@@ -127,8 +129,8 @@ class Chart:
         q = np.load(out + '/地图.npz')
         s.maps, s.scale, s.W = [str(v) for v in q['maps']], q['scale'], {k[2:]: q[k] for k in q.files if k.startswith('w_')}
 
-    def worth(s, Z, k=None):
-        """k：第几张图；None = 九张平均"""
+    def worth(s, Z, k=None, seat=None):
+        """k：第几张图；None = 九张平均。seat：坐 0 号还是 1 号位"""
         Z = np.atleast_2d(Z) / s.scale
         I, J = np.triu_indices(Z.shape[1])
         v = Z @ s.W['强弱']
@@ -137,9 +139,11 @@ class Chart:
         if '看图' in s.W:
             H = s.W['看图'].reshape(len(s.maps), -1)
             v = v + Z @ (H.mean(0) if k is None else H[k])
+        if '看座位' in s.W and k is not None and seat is not None:
+            v = v + Z @ s.W['看座位'].reshape(len(s.maps), -1)[k] * (1 if seat == 0 else -1)
         return v
 
-    def best(s, far, k=None, tries=24, steps=400, avoid=(), gap=0.0):
+    def best(s, far, k=None, seat=None, tries=24, steps=400, avoid=(), gap=0.0):
         """离原来的她不超过 far 的地方里最强的一点；avoid、gap：离这些点至少多远"""
         top, r = (-9e9, None), np.random.default_rng(0)
         n = len(s.scale) - len(atlas.GENES)
@@ -159,9 +163,9 @@ class Chart:
             z = inside(r.normal(size=len(s.scale)) * s.scale)
             for i in range(steps):
                 e = np.eye(len(z)) * 1e-2
-                g = (s.worth(z + e, k) - s.worth(z - e, k)) / 2e-2 * s.scale**2
+                g = (s.worth(z + e, k, seat) - s.worth(z - e, k, seat)) / 2e-2 * s.scale**2
                 z = inside(z + g / (np.linalg.norm(g / s.scale) + 1e-9) * 1.5 * (1 - i / steps))
-            v = s.worth(z, k)[0]
+            v = s.worth(z, k, seat)[0]
             if v > top[0]:
                 top = v, z
         return top
