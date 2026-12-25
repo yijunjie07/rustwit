@@ -115,6 +115,28 @@ def table(R, who):
 NAMES = '钱 一级矿 二级矿 三级矿 工程兵 陆军厂 空军厂 船厂 能造重坦 陆军 空军 船 炮塔 找到的敌矿 没去敌家多久'.split()
 
 
+def niches(T, who, n, rounds=50):
+    """按运营像不像自动分成 n 堆（k-means），不看得分，也不起名字"""
+    Z, r = np.array([T[w][3] for w in who]), np.random.default_rng(1)
+    C = [Z[r.integers(len(Z))]]
+    while len(C) < min(n, len(Z)):  # 起点尽量分散
+        d = np.min([((Z - c) ** 2).sum(1) for c in C], 0)
+        C.append(Z[d.argmax()])
+    C = np.array(C)
+    for _ in range(rounds):
+        k = ((Z[:, None] - C[None]) ** 2).sum(2).argmin(1)
+        C = np.array([Z[k == i].mean(0) if (k == i).any() else C[i] for i in range(len(C))])
+    return {w: int(q) for w, q in zip(who, k)}
+
+
+def pick(T, who, n, each, floor):
+    """每一堆里各取得分最高的几个：强的要，和大家不一样的也要，只有太弱的不要"""
+    k, r = niches(T, who, n), []
+    for i in range(n):
+        r += sorted([w for w in who if k[w] == i and T[w][0] >= floor], key=lambda w: -T[w][0])[:each]
+    return r, k
+
+
 def tell(z, n=5):
     i = np.argsort(-np.abs(z))[:n]
     return '，'.join(f'{LOOK[k // len(COLS)] // 60} 分{NAMES[k % len(COLS)]}{z[k]:+.1f}' for k in i)
@@ -170,23 +192,30 @@ def main():
             f'  性子 {s}：{len(q)} 个，平均得分 {100 * v.mean():.0f}%，最好 {100 * v.max():.0f}%，运营差多远 {np.mean([x[2] for x in q]):.2f}'
         )
     real = [w for w in who if size[w] > 0.1]
-    best = sorted(real, key=lambda w: -T[w][0])[:40]
+    best, _ = pick(T, real, 25, 3, 0.3)
     R2 = stage(a.out, '复赛', best, W, [71000 + 5000 * ARMY, 71001 + 5000 * ARMY], a.jobs)
     T2 = table(R2, best)
     say(
-        f'复赛 {len(R2)} 局（新题）：海选前 40 名平均 {100 * np.mean([T[w][0] for w in best]):.0f}% → {100 * np.mean([T2[w][0] for w in best]):.0f}%'
+        f'复赛 {len(R2)} 局（新题）：按运营分 25 堆，每堆最多取 3 个，共 {len(best)} 个；'
+        f'平均 {100 * np.mean([T[w][0] for w in best]):.0f}% → {100 * np.mean([T2[w][0] for w in best]):.0f}%'
     )
-    # 决赛一半看强不强，一半看“不输的里面谁最不一样”
-    strong = sorted(best, key=lambda w: -T2[w][0])[:5]
-    odd = sorted([w for w in best if T2[w][0] >= 0.48 and w not in strong], key=lambda w: -T2[w][2])[:5]
-    R3 = stage(a.out, '决赛', strong + odd, W, [72000 + 5000 * ARMY + k for k in range(23)], a.jobs)
-    T3 = table(R3, strong + odd)
-    say(f'决赛 {len(R3)} 局（新题）')
-    for w in strong + odd:
+    last, _ = pick(T2, best, 20, 1, 0.38)  # 20 种不同的运营，每种留最强的一个
+    R3 = stage(a.out, '决赛', last, W, [72000 + 5000 * ARMY + k for k in range(12)], a.jobs)
+    T3 = table(R3, last)
+    # 自己和自己也有波动：几乎没有性子的那几个差多远，就是“其实没变”的线
+    same = np.mean([T[w][2] for w in who if size[w] < 0.1])
+    say(f'决赛 {len(R3)} 局（新题），{len(last)} 个。差多远：几乎没有性子的海选时是 {same:.2f}（局数少，偏大）')
+    for w in sorted(last, key=lambda w: -T3[w][0]):
         s, e, d, zz, n = T3[w]
-        say(
-            f'  {"强" if w in strong else "怪"} 第 {w} 号（{size[w]}）：{100 * s:.0f}% ±{100 * e:.0f}（{n} 局），差多远 {d:.2f}；{tell(zz)}'
-        )
+        say(f'  第 {w} 号（{size[w]}）：{100 * s:.0f}% ±{100 * e:.0f}（{n} 局），差多远 {d:.2f}；{tell(zz)}')
+    M = np.array([[((T3[p][3] - T3[q][3]) ** 2).mean() ** 0.5 for q in last] for p in last])
+    np.savez(a.out + '/决赛.npz', who=last, score=[T3[w][0] for w in last], z=[T3[w][3] for w in last], apart=M)
+    good = [k for k, w in enumerate(last) if T3[w][0] >= 0.47]
+    keep = []
+    for k in sorted(good, key=lambda k: -T3[last[k]][2]):  # 从最不一样的开始，和已经留下的太像就不要
+        if all(M[k, q] > 0.5 for q in keep):
+            keep.append(k)
+    say(f'得分不低于 47% 的 {len(good)} 个，其中彼此明显不同的 {len(keep)} 个：{[last[k] for k in keep]}')
 
 
 if __name__ == '__main__':
