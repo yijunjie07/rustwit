@@ -252,6 +252,7 @@ def exam(a, M, B, say):
         for t in (0, 1)
     ]
     F = {p[:3]: p[3:] for p in P}
+    end = lambda side: (side[0] + [f'-Drwbrain.early={a.early}'], side[1])
 
     def one(k):
         w, f, m, i, j, s, t = k
@@ -265,7 +266,7 @@ def exam(a, M, B, say):
                 m,
                 s,
                 t,
-                factory.spot(factory.seat(M, z, t), i, j),
+                end(factory.spot(factory.seat(M, z, t), i, j)),
                 ([], None) if van else panel.foe(f, 1 - t, wild),
                 panel.FOES[f] if van else 0,
             )
@@ -321,6 +322,7 @@ def main():
     p.add_argument('--step', type=float, default=5)
     p.add_argument('--who', default='')
     p.add_argument('--seen', action='store_true', help='exam：考练过的图')
+    p.add_argument('--early', type=int, default=4, help='exam：家底差几倍满一分钟就算赢；0 = 真打到底，发布前必考')
     p.add_argument('--openings', type=int, default=100)
     p.add_argument('--each', type=int, default=1)
     p.add_argument('--first', type=int, default=3000000)
