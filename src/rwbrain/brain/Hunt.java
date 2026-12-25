@@ -130,7 +130,7 @@ final class Hunt {
             for (Eyes.Seen s : e.visible)
                 if (s.info.naval && Game.d2(s.x, s.y, dock.eo, dock.ep) < 600 * 600) near += s.power;
             if (near == 0) {
-                List<y> out = group(us, fleet, 2600), stay = new ArrayList<y>();
+                List<y> out = group(us, fleet, b.g.fleet), stay = new ArrayList<y>();
                 for (y u : us)
                     if (!fleet.contains(u.eh) && Game.d2(u.eo, u.ep, dock.eo, dock.ep) > 300 * 300) stay.add(u);
                 if (!out.isEmpty()) { // outgunned on the spot: back to the dock

@@ -28,6 +28,11 @@ final class Genes {
     float swap = 0;
     /** Feigned retreat: lure them onto the reserve when it is worth this share of the wave; 0 = never. */
     float bait = 0;
+    // limits that used to be fixed numbers; the atlas experiments (bench/atlas.py) let her try others
+    /** Seconds she keeps saving for one thing before thinking again, and how many seconds of income a choice may cost. */
+    float patience = 12, reach = 120;
+    /** Into about how many squads the land army splits, and how strong the ships must be before they leave the dock. */
+    float squads = 5, fleet = 2600;
 
     static Genes of(int team) {
         Genes g = new Genes();

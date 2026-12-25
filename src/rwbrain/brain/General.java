@@ -60,6 +60,7 @@ final class General {
         world = new World(b);
         leads = !f.equals("watch");
         urge = Buyer.whim(System.getProperty("rwbrain.urge." + b.me.k, ""), C);
+        cuts = Buyer.cuts(b.me.k);
         heat = Double.parseDouble(System.getProperty("rwbrain.calm." + b.me.k, "1"));
         if (leads && !f.equals("random")) try {
                 mind = World.Mind.load(new File(f));
@@ -126,7 +127,7 @@ final class General {
                 }
             }
         }
-        float cap = Math.max(1500, e.armyPower / 5);
+        float cap = Math.max(7500, e.armyPower) / b.g.squads;
         for (y u : e.army) {
             if (where.containsKey(u.eh)) continue;
             Squad best = null;
@@ -427,6 +428,7 @@ final class General {
     }
     /** A temper for the whole game, as in Buyer. -Drwbrain.urge.N = 3 x C numbers. */
     private final float[][] urge;
+    private final int[] cuts;
     private Option choose(float[] x, List<Option> all, float[][] field, int tick) {
         List<float[]> f = new ArrayList<float[]>();
         for (Option o : all) f.add(o.f);
@@ -434,7 +436,7 @@ final class General {
         double top = -1e9, sum = 0;
         for (int k = 0; k < q.length; k++) {
             q[k] /= heat;
-            if (urge != null) q[k] += Buyer.likes(urge, all.get(k).f, tick);
+            if (urge != null) q[k] += Buyer.likes(urge, cuts, all.get(k).f, tick);
             top = Math.max(top, q[k]);
         }
         for (int k = 0; k < q.length; k++) sum += all.get(k).p = Math.exp(q[k] - top);

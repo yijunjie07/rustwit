@@ -46,6 +46,7 @@ final class Buyer {
         this.b = b;
         heat = Double.parseDouble(System.getProperty("rwbrain.heat." + b.me.k, System.getProperty("rwbrain.heat", "1")));
         mania = System.getProperty("rwbrain.mania." + b.me.k, "");
+        cuts = cuts(b.me.k);
         whim = whim(System.getProperty("rwbrain.whim." + b.me.k, ""), A);
         world = new World(b);
         if (World.Mind.is(mind)) {
@@ -129,9 +130,9 @@ final class Buyer {
                 return;
             }
             Option o = null;
-            if (goal != null && tick - goalAt < 60 * 12)
+            if (goal != null && tick - goalAt < 60 * b.g.patience)
                 for (Option c : all)
-                    if (c.key.equals(goal)) o = c; // still saving for the same thing; think again every 12 s
+                    if (c.key.equals(goal)) o = c; // still saving for the same thing; think again now and then
             if (o == null && mind != null && !SYNC) { // in a real game it thinks beside the game, never in its way; what it wants
                                                       // is looked up again among what can be bought by then
                 if (thinking == null) {
@@ -233,8 +234,14 @@ final class Buyer {
         for (int k = 0; k < v.length; k++) r[k / n][k % n] = Float.parseFloat(v[k]);
         return r;
     }
-    static float likes(float[][] whim, float[] f, int tick) {
-        float[] w = whim[tick < 4 * 3600 ? 0 : tick < 10 * 3600 ? 1 : 2];
+    /** The seconds at which a temper moves on to its next part. -Drwbrain.cuts.N */
+    static int[] cuts(int team) {
+        String[] p = System.getProperty("rwbrain.cuts." + team, "240,600").split(",");
+        return new int[] {60 * Integer.parseInt(p[0]), 60 * Integer.parseInt(p[1])};
+    }
+    private final int[] cuts;
+    static float likes(float[][] whim, int[] cuts, float[] f, int tick) {
+        float[] w = whim[tick < cuts[0] ? 0 : tick < cuts[1] ? 1 : 2];
         float q = 0;
         for (int k = 0; k < w.length; k++) q += w[k] * f[k];
         return q;
@@ -305,7 +312,7 @@ final class Buyer {
                 }
             o.p = q / heat;
             if (mania.length() > 0 || b.coach != null) o.p += loves(o, tick);
-            if (whim != null) o.p += likes(whim, o.f, tick);
+            if (whim != null) o.p += likes(whim, cuts, o.f, tick);
             top = Math.max(top, o.p);
         }
         for (Option o : all) sum += o.p = Math.exp(o.p - top);
@@ -388,7 +395,7 @@ final class Buyer {
                 s c = (s) q;
                 as t = c.i();
                 int cost = c.c();
-                if (cost <= 0 || cost > cash(tick) + income * 120)
+                if (cost <= 0 || cost > cash(tick) + income * b.g.reach)
                     continue; // what two minutes of income cannot pay is not a choice yet
                 boolean place = worker && t != null && t.j();
                 if (worker && !place) continue;
