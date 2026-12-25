@@ -24,6 +24,7 @@ public final class Brain {
     final Raids raids;
     final Commander commander;
     final General general;
+    final Plan plan;
     final Story story = new Story();
     final Ferry ferry;
     final MatchLog log;
@@ -92,6 +93,7 @@ public final class Brain {
         guess = new Guess(this);
         Trial.of(this);
         general = General.of(this);
+        plan = Plan.of(this);
         // Start positions are public map knowledge; everything else about the enemy has to be seen.
         for (int k = 0; k < am.bE.size(); k++) {
             am u = (am) am.bE.get(k);
@@ -172,6 +174,7 @@ public final class Brain {
         }
         guess.step(tick);
         commander.step(tick);
+        if (plan != null) plan.step(tick);
         if (coach == null && System.getProperty("rwbrain.coach." + me.k) != null) coach = Coach.of(this);
         if (coach != null) coach.step(tick);
         if (Trial.OF[me.k] != null) Trial.OF[me.k].step(tick);

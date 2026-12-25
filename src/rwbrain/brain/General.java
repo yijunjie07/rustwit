@@ -15,7 +15,7 @@ final class General {
     static final General[] OF = new General[128];
     static final int G = 26, C = 38, S = Commander.NX + G, MOST = 90;
     /** Facts that only a temper may weigh; the net has never seen them. */
-    static final int MORE = 5;
+    static final int MORE = 7;
     private static final int HOME = 0, MINE = 1, POOL = 2, THEIR_MINE = 3, BASE = 4, BUILDING = 5, FACTORY = 6, BUILDER = 7,
                              TROOPS = 8, SQUAD = 9, STAY = 10, TYPES = 11;
     private static final class Squad {
@@ -27,14 +27,14 @@ final class General {
         Option goal;
     }
     private static final class Option {
-        int type, age;
-        boolean fight, seen;
-        float x, y, worth;
+        int type, age, side; // side: around the left (-1), the right (1), straight (0)
+        boolean fight, seen, round; // round: the way point is behind us
+        float x, y, worth, vx, vy;
         Squad squad;
         float[] f, more;
         double p;
         boolean same(Option o) {
-            return o != null && o.fight == fight && o.type == type && o.squad == squad
+            return o != null && o.fight == fight && o.type == type && o.squad == squad && o.side == side
                     && (squad != null || Game.d2(x, y, o.x, o.y) < 100 * 100);
         }
     }
@@ -173,7 +173,7 @@ final class General {
     /** A new squad takes up the second temper as long as too little of its kind does. */
     private int role(int kind, float power) {
         float share = kind == 2 ? b.g.splitHover : kind == 1 ? b.g.splitFast : b.g.splitSlow, all = power, second = power / 2;
-        if (share <= 0 || other == null) return 0;
+        if (share <= 0 || other == null && b.plan == null) return 0;
         for (Squad s : squads)
             if (s.kind == kind) {
                 all += s.power;
@@ -221,6 +221,31 @@ final class General {
             r.add(o);
         }
     }
+    /** The same place again, but around the left or the right. */
+    private void around(List<Option> r, Squad s, int type, float x, float y, float worth, int age, boolean seen) {
+        float ax = x - s.x, ay = y - s.y, d = (float) Math.sqrt(ax * ax + ay * ay);
+        if (b.g.flank <= .5f || d < 500 || r.size() > MOST - 4 || !Game.reach(b.me, s.x, s.y, x, y, s.lead.h())) return;
+        for (int side = -1; side < 2; side += 2) {
+            // left and right as seen on the way from our base to theirs
+            float turn = side * .4f * (ax * dx + ay * dy >= 0 ? 1 : -1), vx = s.x + ax / 2 - ay * turn,
+                  vy = s.y + ay / 2 + ax * turn;
+            if (vx < 60 || vy < 60 || vx > Game.width() - 60 || vy > Game.height() - 60
+                    || !Game.reach(b.me, s.x, s.y, vx, vy, s.lead.h()))
+                continue;
+            Option o = new Option();
+            o.type = type;
+            o.x = x;
+            o.y = y;
+            o.vx = vx;
+            o.vy = vy;
+            o.side = side;
+            o.worth = worth;
+            o.age = age;
+            o.seen = seen;
+            o.fight = true;
+            r.add(o);
+        }
+    }
     private List<Option> options(Squad s, int tick) {
         Eyes e = b.eyes;
         List<Option> r = new ArrayList<Option>();
@@ -235,6 +260,7 @@ final class General {
         for (Squad o : squads)
             if (o != s) add(r, s, SQUAD, o.x, o.y, 0, 0, true, o, true);
         add(r, s, BASE, b.enemyX, b.enemyY, 0, 0, Game.visible(b.me, b.enemyX, b.enemyY), null, true);
+        around(r, s, BASE, b.enemyX, b.enemyY, 0, 0, Game.visible(b.me, b.enemyX, b.enemyY));
         // what we remember of theirs, one place for things standing together
         Map<String, List<Eyes.Seen>> near = new LinkedHashMap<String, List<Eyes.Seen>>();
         for (Eyes.Seen q : e.memory.values()) {
@@ -274,6 +300,7 @@ final class General {
                 y = p[1];
             }
             add(r, s, t, x, y, worth, tick - at.tick, at.visible, null, t != TROOPS);
+            if (t != TROOPS && t != BUILDER) around(r, s, t, x, y, worth, tick - at.tick, at.visible);
         }
         for (float[] p : b.macro.pools) {
             if (r.size() > MOST - 2) break;
@@ -357,7 +384,9 @@ final class General {
             int k = TYPES;
             f[k++] = o.fight ? 1 : 0;
             k = spot(f, k, o.x, o.y);
-            float d = Game.dist(o.x, o.y, s.x, s.y), guard = e.danger(o.x, o.y, 420, tick), friends = 0, coming = 0, way = 0;
+            float d = o.side == 0 ? Game.dist(o.x, o.y, s.x, s.y)
+                                  : Game.dist(o.vx, o.vy, s.x, s.y) + Game.dist(o.x, o.y, o.vx, o.vy),
+                  guard = e.danger(o.x, o.y, 420, tick), friends = 0, coming = 0, way = 0;
             for (Squad q : squads) {
                 if (q == s) continue;
                 if (Game.d2(q.x, q.y, o.x, o.y) < 420 * 420)
@@ -365,8 +394,14 @@ final class General {
                 else if (q.goal != null && Game.d2(q.goal.x, q.goal.y, o.x, o.y) < 300 * 300)
                     coming += q.power;
             }
-            for (int i = 1; i < 4; i++)
-                way = Math.max(way, e.danger(s.x + (o.x - s.x) * i / 4, s.y + (o.y - s.y) * i / 4, 350, tick));
+            if (o.side == 0)
+                for (int i = 1; i < 4; i++)
+                    way = Math.max(way, e.danger(s.x + (o.x - s.x) * i / 4, s.y + (o.y - s.y) * i / 4, 350, tick));
+            else
+                for (int i = 1; i < 4; i++)
+                    way = Math.max(way,
+                            i < 3 ? e.danger(s.x + (o.vx - s.x) * i / 2, s.y + (o.vy - s.y) * i / 2, 350, tick)
+                                  : e.danger((o.x + o.vx) / 2, (o.y + o.vy) / 2, 350, tick));
             f[k++] = d / 1000;
             f[k++] = lg(guard);
             f[k++] = Math.min(4, guard / Math.max(1, s.power));
@@ -396,7 +431,8 @@ final class General {
 
     /**
      * Left or right of the straight way to the enemy; the same, seen from this squad's own side; how far their known mobile force
-     * is from there, on average; how much of it is busy with our other squads; and that, times how far away from there.
+     * is from there, on average; how much of it is busy with our other squads; that, times how far away from there; around which
+     * side it goes, and whether it goes around at all.
      */
     private void more(Squad s, List<Option> all, int tick) {
         Eyes e = b.eyes;
@@ -420,7 +456,8 @@ final class General {
             for (float[] q : foes) far += q[2] * Math.min(2, Game.dist(q[0], q[1], o.x, o.y) / span);
             float tied = force > 0 ? busy / force : 0;
             o.more = new float[] {side / span, side * Math.signum(own) / span, force > 0 ? far / force : 1, tied,
-                    busy > 0 ? tied * Math.min(2, Game.dist(bx / busy, by / busy, o.x, o.y) / span) : 0};
+                    busy > 0 ? tied * Math.min(2, Game.dist(bx / busy, by / busy, o.x, o.y) / span) : 0, o.side,
+                    Math.abs(o.side)};
         }
     }
 
@@ -432,7 +469,9 @@ final class General {
             think = tick + 60;
             Squad s = null;
             for (Squad q : squads)
-                if (tick - q.asked >= 180 && (s == null || q.asked < s.asked) && (tick - q.asked >= hold || news(q))) s = q;
+                if (tick - q.asked >= 180 && (s == null || q.asked < s.asked)
+                        && (tick - q.asked >= hold && !turning(q, tick) || news(q)))
+                    s = q;
             if (s != null) ask(s, tick);
         }
         if (!leads || tick < tell) return;
@@ -440,6 +479,10 @@ final class General {
         speaking = true;
         for (Squad s : squads) carry(s);
         speaking = false;
+    }
+    /** On its way around a flank: half a turn is worth nothing, so it only thinks again when something happens. */
+    private boolean turning(Squad s, int tick) {
+        return s.goal != null && s.goal.side != 0 && !s.goal.round && tick - s.since < 60 * 40;
     }
     private boolean arrived(Squad s) { return s.goal != null && Game.d2(s.x, s.y, s.goal.x, s.goal.y) < 200 * 200; }
     /** No order, just arrived, more enemies around than when it was asked, or a third of it lost. */
@@ -456,7 +499,7 @@ final class General {
         List<Option> all = options(s, tick);
         float[] x = see(s, tick);
         facts(s, all, tick);
-        if (urge != null && urge[0].length > C || other != null && other[0].length > C) more(s, all, tick);
+        if (b.plan != null || urge != null && urge[0].length > C || other != null && other[0].length > C) more(s, all, tick);
         float[][] field = mind != null || Boolean.getBoolean("rwbrain.rows") ? world.look(tick) : null;
         Option told = teach || !leads ? wanted(s, all) : null, own = leads ? choose(x, all, field, tick, s.role) : told;
         spent += System.nanoTime() - t0;
@@ -469,10 +512,40 @@ final class General {
         } else
             row(s, tick, x, all, own, own.p, field);
         if (own != null) {
-            if (!own.same(s.goal)) s.since = tick;
+            if (!own.same(s.goal)) {
+                s.since = tick;
+                if (leads) say(s, own, tick);
+            }
             s.goal = own;
         }
         s.there = arrived(s);
+    }
+    private int spoke = -9999;
+    private String told = "";
+    private int toldAt = -9999;
+    /** What the squads are up to, for the review: only plain facts about the order, and only the ones that matter. */
+    private void say(Squad s, Option o, int tick) {
+        if (tick - spoke < 60 * 10 || s.power < Math.max(1000, b.eyes.armyPower * .15f) || !o.fight) return;
+        String to = o.type == THEIR_MINE ? "对方的矿"
+                : o.type == BASE         ? "对方老家"
+                : o.type == FACTORY      ? "对方的工厂"
+                : o.type == BUILDER      ? "对方的工程兵"
+                : o.type == BUILDING     ? "对方的建筑"
+                                         : "";
+        if (to.isEmpty() || (to + o.side).equals(told) && tick - toldAt < 60 * 45) return;
+        told = to + o.side;
+        spoke = toldAt = tick;
+        int fronts = 1;
+        for (Squad q : squads)
+            if (q != s && q.goal != null && q.goal.fight && q.goal.type >= THEIR_MINE && q.goal.type <= TROOPS
+                    && Game.d2(q.goal.x, q.goal.y, o.x, o.y) > 600 * 600)
+                fronts++;
+        StringBuilder t = new StringBuilder("派 " + s.us.size() + " 个兵（约 " + (int) s.power + "）");
+        t.append(o.side < 0 ? "从左翼绕过去" : o.side > 0 ? "从右翼绕过去" : "去").append("打").append(to);
+        if (o.more != null && o.more[2] > .8f) t.append("，那里离对方主力很远");
+        if (o.more != null && o.more[3] > .4f) t.append("，趁对方主力正被别的小队缠住");
+        if (fronts > 1) t.append("；同时有 " + fronts + " 路");
+        b.story.tell(tick, t.toString());
     }
     /**
      * A temper for the whole game, as in Buyer. -Drwbrain.urge.N = 3 x C numbers, or 3 x (C + MORE). -Drwbrain.urge2.N: another
@@ -483,10 +556,10 @@ final class General {
     private float[][] temper(String key) {
         String s = System.getProperty(key + b.me.k, "");
         int parts = System.getProperty("rwbrain.cuts." + b.me.k, "240,600").split(",").length + 1;
-        return Buyer.whim(s, s.split(",").length == parts * (C + MORE) ? C + MORE : C);
+        return Buyer.whim(s, Math.max(C, Math.min(C + MORE, s.split(",").length / parts)));
     }
     private Option choose(float[] x, List<Option> all, float[][] field, int tick, int role) {
-        float[][] now = role == 1 ? other : urge;
+        float[][] now = b.plan != null ? b.plan.go(role) : role == 1 ? other : urge;
         List<float[]> f = new ArrayList<float[]>();
         for (Option o : all) f.add(o.f);
         double[] q = mind == null ? new double[all.size()] : mind.run(field, x, f);
@@ -496,10 +569,10 @@ final class General {
             if (now != null) {
                 float[] f1 = all.get(k).f, f2 = all.get(k).more;
                 if (now[0].length > C) {
-                    f1 = Arrays.copyOf(f1, C + MORE);
-                    System.arraycopy(f2, 0, f1, C, MORE);
+                    f1 = Arrays.copyOf(f1, now[0].length);
+                    System.arraycopy(f2, 0, f1, C, now[0].length - C);
                 }
-                q[k] += Buyer.likes(now, cuts, f1, tick);
+                q[k] += Buyer.likes(now, b.plan != null ? b.plan.cuts : cuts, f1, tick);
             }
             top = Math.max(top, q[k]);
         }
@@ -568,7 +641,11 @@ final class General {
             else
                 rest.add(u);
         }
-        if (g.fight) {
+        if (g.side != 0 && !g.round) {
+            if (Game.d2(s.x, s.y, g.vx, g.vy) < 220 * 220) g.round = true;
+            Game.move(b.me, main, g.vx, g.vy);
+            Game.attackMove(b.me, rest, s.x, s.y);
+        } else if (g.fight) {
             Game.attackMove(b.me, main, g.x, g.y);
             Game.attackMove(b.me, rest, s.x, s.y);
         } else {

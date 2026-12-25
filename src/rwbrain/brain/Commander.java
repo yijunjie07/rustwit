@@ -13,11 +13,11 @@ import java.util.*;
 final class Commander {
     /** Every knob it may turn, with its range. */
     private static final String[] KNOB = ("workersEarly 2 4,workersMax 3 8,expandFirst 0 600,factoryAt 1 4,factory2At 3 "
-                                          + "8,factoryMoney 1200 3500,factoryMax 3 9,airEvery 1 4,"
+            + "8,factoryMoney 1200 3500,factoryMax 3 9,airEvery 1 4,"
             + "upgradeAt 2 9,mineUpgrade 2 9,factoryUpgrade 3 10,t3Power 2500 12000,t3Ratio 0.8 1.8,saveShare 0.1 1,saveArmy 500 "
-              + "3000,heavy 4 12,light 2 11,hover 2 10,artillery 2 9,artilleryShare 0.1 0.6,artilleryAt 1000 5000,"
+            + "3000,heavy 4 12,light 2 11,hover 2 10,artillery 2 9,artilleryShare 0.1 0.6,artilleryAt 1000 5000,"
             + "firstWave 800 8000,waveStep 100 1500,waveRatio 0.8 1.8,retreat 1 1.9,guard 0.5 1.2,join 800 3000,wing 1200 "
-              + "4800,wingRisk 0.25 0.8,raid 0 0.4,raidSize 2 7,feint 0 1,proxy 0 4,swap 0 1.5,bait 0 1")
+            + "4800,wingRisk 0.25 0.8,raid 0 0.4,raidSize 2 7,feint 0 1,proxy 0 4,swap 0 1.5,bait 0 1")
                                                  .split(",");
     private static final int K = KNOB.length;
     private static final Field[] F = new Field[K];
@@ -109,7 +109,13 @@ final class Commander {
                            : change(base, 0.35);
     }
 
+    /** Mines lost lately; half forgotten after a minute. The nets were trained while this was always 0, so only Plan is told. */
+    float lost;
+    private int had;
     void step(int tick) {
+        int have = b.eyes.extractors.size();
+        lost = lost * .998f + Math.max(0, had - have);
+        had = have;
         if (mind.length() == 0) return;
         if (mind.equals("fixed")) {
             if (tick >= nextRow) {
@@ -253,7 +259,9 @@ final class Commander {
             }
             StringBuilder s = new StringBuilder().append(tick / 60).append(',').append(fresh ? 1 : 0);
             for (float v : now) s.append(',').append(Math.round(v * 1000) / 1000f);
-            for (float v : look(tick)) s.append(',').append(Math.round(v * 1000) / 1000f);
+            float[] x = look(tick);
+            if (Boolean.getBoolean("rwbrain.lost")) x[NX - 1] = Math.min(5, lost);
+            for (float v : x) s.append(',').append(Math.round(v * 1000) / 1000f);
             float worth = 0;
             for (y u : b.eyes.buildings) worth += Info.of(u).cost; // more of our own books for the training referee
             s.append(',').append(Math.round(b.eyes.income() * 10) / 10f).append(',').append(Math.round(worth / 100) / 10f);

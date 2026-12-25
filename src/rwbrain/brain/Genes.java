@@ -35,6 +35,11 @@ final class Genes {
     float squads = 5, fleet = 2600;
     /** Division of labour: the share of the slow, fast and hover squads that follow a second temper; 0 = all alike. */
     float splitSlow = 0, splitFast = 0, splitHover = 0;
+    /**
+     * Above 0.5: squads may also be sent around the left or the right; new units come from the idle factory closest to the
+     * enemy.
+     */
+    float flank = 0, forward = 0;
 
     static Genes of(int team) {
         Genes g = new Genes();

@@ -319,7 +319,8 @@ final class Buyer {
                 }
             o.p = q / heat;
             if (mania.length() > 0 || b.coach != null) o.p += loves(o, tick);
-            if (whim != null) o.p += likes(whim, cuts, o.f, tick);
+            float[][] way = b.plan != null ? b.plan.buy() : whim;
+            if (way != null) o.p += likes(way, b.plan != null ? b.plan.cuts : cuts, o.f, tick);
             top = Math.max(top, o.p);
         }
         for (Option o : all) sum += o.p = Math.exp(o.p - top);
@@ -392,6 +393,12 @@ final class Buyer {
         for (y f : e.buildings)
             if (f.bT() && idle(f, tick)) idle++;
         List<y> who = new ArrayList<y>(e.buildings);
+        if (b.g.forward > .5f)
+            Collections.sort(who, new Comparator<y>() {
+                public int compare(y p, y q) {
+                    return Float.compare(Game.d2(p.eo, p.ep, b.enemyX, b.enemyY), Game.d2(q.eo, q.ep, b.enemyX, b.enemyY));
+                }
+            });
         who.addAll(free);
         for (y u : who) {
             if (!u.bT()) continue;

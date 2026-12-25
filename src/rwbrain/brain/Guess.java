@@ -71,7 +71,10 @@ final class Guess {
         v[k] = Game.width() * Game.height() / 1e7f;
         return v;
     }
-    /** An experiment only, for two teams in the arena: what would it be worth to know everything? Or nothing? -Drwbrain.knows.N=all, nothing */
+    /**
+     * An experiment only, for two teams in the arena: what would it be worth to know everything? Or nothing?
+     * -Drwbrain.knows.N=all, nothing
+     */
     private final String KNOWS;
     private float[] force() {
         float[] own = new float[K];
