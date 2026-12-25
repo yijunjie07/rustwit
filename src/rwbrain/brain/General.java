@@ -14,11 +14,13 @@ import java.util.*;
 final class General {
     static final General[] OF = new General[128];
     static final int G = 26, C = 38, S = Commander.NX + G, MOST = 90;
+    /** Facts that only a temper may weigh; the net has never seen them. */
+    static final int MORE = 5;
     private static final int HOME = 0, MINE = 1, POOL = 2, THEIR_MINE = 3, BASE = 4, BUILDING = 5, FACTORY = 6, BUILDER = 7,
                              TROOPS = 8, SQUAD = 9, STAY = 10, TYPES = 11;
     private static final class Squad {
         final List<y> us = new ArrayList<y>();
-        int kind, asked = -9999, since;
+        int kind, role, asked = -9999, since;
         float x, y, power, spread, foes, strength; // foes, strength: when it was last asked
         boolean there;
         y lead;
@@ -29,7 +31,7 @@ final class General {
         boolean fight, seen;
         float x, y, worth;
         Squad squad;
-        float[] f;
+        float[] f, more;
         double p;
         boolean same(Option o) {
             return o != null && o.fight == fight && o.type == type && o.squad == squad
@@ -59,7 +61,8 @@ final class General {
         this.b = b;
         world = new World(b);
         leads = !f.equals("watch");
-        urge = Buyer.whim(System.getProperty("rwbrain.urge." + b.me.k, ""), C);
+        urge = temper("rwbrain.urge.");
+        other = temper("rwbrain.urge2.");
         cuts = Buyer.cuts(b.me.k, urge);
         heat = Double.parseDouble(System.getProperty("rwbrain.calm." + b.me.k, "1"));
         if (leads && !f.equals("random")) try {
@@ -140,8 +143,10 @@ final class General {
                 }
             }
             if (best == null) {
-                squads.add(best = new Squad());
-                best.kind = kind(Info.of(u));
+                Squad s = new Squad();
+                s.kind = kind(Info.of(u));
+                s.role = role(s.kind, Info.power(u));
+                squads.add(best = s);
             }
             best.us.add(u);
             where.put(u.eh, best);
@@ -150,7 +155,8 @@ final class General {
         for (int i = 0; i < squads.size(); i++)
             for (int k = squads.size() - 1; k > i; k--) {
                 Squad p = squads.get(i), q = squads.get(k);
-                if (p.kind != q.kind || p.power + q.power > cap || Game.d2(p.x, p.y, q.x, q.y) > 300 * 300) continue;
+                if (p.kind != q.kind || p.role != q.role || p.power + q.power > cap || Game.d2(p.x, p.y, q.x, q.y) > 300 * 300)
+                    continue;
                 if (q.power > p.power) {
                     p.goal = q.goal;
                     p.since = q.since;
@@ -163,6 +169,17 @@ final class General {
             }
         for (Squad s : squads)
             if (s.goal != null && s.goal.squad != null && (s.goal.squad == s || !squads.contains(s.goal.squad))) s.goal = null;
+    }
+    /** A new squad takes up the second temper as long as too little of its kind does. */
+    private int role(int kind, float power) {
+        float share = kind == 2 ? b.g.splitHover : kind == 1 ? b.g.splitFast : b.g.splitSlow, all = power, second = power / 2;
+        if (share <= 0 || other == null) return 0;
+        for (Squad s : squads)
+            if (s.kind == kind) {
+                all += s.power;
+                if (s.role == 1) second += s.power;
+            }
+        return second < share * all ? 1 : 0;
     }
     /** The member with the most friends around it. */
     private void middle(Squad s) {
@@ -377,6 +394,36 @@ final class General {
         }
     }
 
+    /**
+     * Left or right of the straight way to the enemy; the same, seen from this squad's own side; how far their known mobile force
+     * is from there, on average; how much of it is busy with our other squads; and that, times how far away from there.
+     */
+    private void more(Squad s, List<Option> all, int tick) {
+        Eyes e = b.eyes;
+        float hx = e.home.eo, hy = e.home.ep, own = (s.y - hy) * dx - (s.x - hx) * dy, force = 0, busy = 0, bx = 0, by = 0;
+        List<float[]> foes = new ArrayList<float[]>();
+        for (Eyes.Seen q : e.memory.values()) {
+            if (!q.info.combat || q.info.flies || q.info.naval) continue;
+            float w = q.power * Math.max(.1f, 1 - (tick - q.tick) / 5400f);
+            foes.add(new float[] {q.x, q.y, w});
+            force += w;
+            for (Squad o : squads)
+                if (o != s && Game.d2(o.x, o.y, q.x, q.y) < 480 * 480) {
+                    busy += w;
+                    bx += w * q.x;
+                    by += w * q.y;
+                    break;
+                }
+        }
+        for (Option o : all) {
+            float side = (o.y - hy) * dx - (o.x - hx) * dy, far = 0;
+            for (float[] q : foes) far += q[2] * Math.min(2, Game.dist(q[0], q[1], o.x, o.y) / span);
+            float tied = force > 0 ? busy / force : 0;
+            o.more = new float[] {side / span, side * Math.signum(own) / span, force > 0 ? far / force : 1, tied,
+                    busy > 0 ? tied * Math.min(2, Game.dist(bx / busy, by / busy, o.x, o.y) / span) : 0};
+        }
+    }
+
     // ---------- one question a second ----------
     void step(int tick) {
         if (b.eyes.home == null) return;
@@ -409,8 +456,9 @@ final class General {
         List<Option> all = options(s, tick);
         float[] x = see(s, tick);
         facts(s, all, tick);
+        if (urge != null && urge[0].length > C || other != null && other[0].length > C) more(s, all, tick);
         float[][] field = mind != null || Boolean.getBoolean("rwbrain.rows") ? world.look(tick) : null;
-        Option told = teach || !leads ? wanted(s, all) : null, own = leads ? choose(x, all, field, tick) : told;
+        Option told = teach || !leads ? wanted(s, all) : null, own = leads ? choose(x, all, field, tick, s.role) : told;
         spent += System.nanoTime() - t0;
         asked++;
         if (teach || !leads) {
@@ -426,17 +474,33 @@ final class General {
         }
         s.there = arrived(s);
     }
-    /** A temper for the whole game, as in Buyer. -Drwbrain.urge.N = 3 x C numbers. */
-    private final float[][] urge;
+    /**
+     * A temper for the whole game, as in Buyer. -Drwbrain.urge.N = 3 x C numbers, or 3 x (C + MORE). -Drwbrain.urge2.N: another
+     * one for the squads with the second role (Genes.split...).
+     */
+    private final float[][] urge, other;
     private final int[] cuts;
-    private Option choose(float[] x, List<Option> all, float[][] field, int tick) {
+    private float[][] temper(String key) {
+        String s = System.getProperty(key + b.me.k, "");
+        int parts = System.getProperty("rwbrain.cuts." + b.me.k, "240,600").split(",").length + 1;
+        return Buyer.whim(s, s.split(",").length == parts * (C + MORE) ? C + MORE : C);
+    }
+    private Option choose(float[] x, List<Option> all, float[][] field, int tick, int role) {
+        float[][] now = role == 1 ? other : urge;
         List<float[]> f = new ArrayList<float[]>();
         for (Option o : all) f.add(o.f);
         double[] q = mind == null ? new double[all.size()] : mind.run(field, x, f);
         double top = -1e9, sum = 0;
         for (int k = 0; k < q.length; k++) {
             q[k] /= heat;
-            if (urge != null) q[k] += Buyer.likes(urge, cuts, all.get(k).f, tick);
+            if (now != null) {
+                float[] f1 = all.get(k).f, f2 = all.get(k).more;
+                if (now[0].length > C) {
+                    f1 = Arrays.copyOf(f1, C + MORE);
+                    System.arraycopy(f2, 0, f1, C, MORE);
+                }
+                q[k] += Buyer.likes(now, cuts, f1, tick);
+            }
             top = Math.max(top, q[k]);
         }
         for (int k = 0; k < q.length; k++) sum += all.get(k).p = Math.exp(q[k] - top);

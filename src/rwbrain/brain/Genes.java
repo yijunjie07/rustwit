@@ -33,6 +33,8 @@ final class Genes {
     float patience = 12, reach = 120;
     /** Into about how many squads the land army splits, and how strong the ships must be before they leave the dock. */
     float squads = 5, fleet = 2600;
+    /** Division of labour: the share of the slow, fast and hover squads that follow a second temper; 0 = all alike. */
+    float splitSlow = 0, splitFast = 0, splitHover = 0;
 
     static Genes of(int team) {
         Genes g = new Genes();
