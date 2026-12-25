@@ -40,6 +40,9 @@ def orders(f):
     return r
 
 
+HOLD = 3  # 小队下了命令坚持几秒再重新想
+
+
 def read(d, mine):
     """一局的记录：双方家底、每次下令和当时的战场。mine：只留哪几边的令，压着放；None = 都留，原样放"""
     X, R = [records.rows(f'{d}/log/team{t}.rows.csv') for t in (0, 1)], []
@@ -64,7 +67,7 @@ def play(j, mine=None):
         work=tempfile.mkdtemp(prefix='rwn-', dir='/tmp'), min=25, plan=sides[me][3], versus=None if van else sides[1][3]
     )
     a.extra = lambda s: (
-        ['-Drwbrain.rows=true', f'-Drwbrain.guess={GUESS}']
+        [f'-Drwbrain.hold={HOLD}', '-Drwbrain.rows=true', f'-Drwbrain.guess={GUESS}']
         + [f'-Drwbrain.mind.{t}=fixed' for t in (0, 1)]
         + [
             q
@@ -462,7 +465,9 @@ def main():
     p.add_argument('--lr', type=float, default=1e-4)
     p.add_argument('--curious', type=float, default=0.01)
     p.add_argument('--gate', type=float, default=0.3, help='第 1 轮两半对局的想法至少要这么像，不然停下')
+    p.add_argument('--hold', type=int, default=HOLD, help='小队下了命令坚持几秒再重新想')
     a = p.parse_args()
+    globals()['HOLD'] = a.hold
     if a.crew:
         crew.start(a.jobs)
     if a.cloud:

@@ -19,7 +19,8 @@ final class General {
     private static final class Squad {
         final List<y> us = new ArrayList<y>();
         int kind, asked = -9999, since;
-        float x, y, power, spread;
+        float x, y, power, spread, foes, strength; // foes, strength: when it was last asked
+        boolean there;
         y lead;
         Option goal;
     }
@@ -46,6 +47,8 @@ final class General {
     final boolean leads;
     private final boolean teach = Boolean.getBoolean("rwbrain.teach");
     private boolean speaking;
+    /** Seconds a squad keeps to its order before it is asked again; sooner when something happens to it. */
+    private final int hold = 60 * Integer.getInteger("rwbrain.hold", 3);
     private final List<Squad> squads = new ArrayList<Squad>();
     private final Map<Long, Squad> where = new HashMap<Long, Squad>();
     private final Map<Long, Wish> wishes = new HashMap<Long, Wish>();
@@ -380,7 +383,7 @@ final class General {
             think = tick + 60;
             Squad s = null;
             for (Squad q : squads)
-                if (tick - q.asked >= 180 && (s == null || q.asked < s.asked)) s = q;
+                if (tick - q.asked >= 180 && (s == null || q.asked < s.asked) && (tick - q.asked >= hold || news(q))) s = q;
             if (s != null) ask(s, tick);
         }
         if (!leads || tick < tell) return;
@@ -389,9 +392,17 @@ final class General {
         for (Squad s : squads) carry(s);
         speaking = false;
     }
+    private boolean arrived(Squad s) { return s.goal != null && Game.d2(s.x, s.y, s.goal.x, s.goal.y) < 200 * 200; }
+    /** No order, just arrived, more enemies around than when it was asked, or a third of it lost. */
+    private boolean news(Squad s) {
+        return s.goal == null || !s.there && arrived(s) || s.power < s.strength * .67f
+                || seen(s.x, s.y, 480, false) > s.foes * 1.5f + 500;
+    }
     private void ask(Squad s, int tick) {
         long t0 = System.nanoTime();
         s.asked = tick;
+        s.foes = seen(s.x, s.y, 480, false);
+        s.strength = s.power;
         frame();
         List<Option> all = options(s, tick);
         float[] x = see(s, tick);
@@ -411,6 +422,7 @@ final class General {
             if (!own.same(s.goal)) s.since = tick;
             s.goal = own;
         }
+        s.there = arrived(s);
     }
     private Option choose(float[] x, List<Option> all, float[][] field) {
         List<float[]> f = new ArrayList<float[]>();
