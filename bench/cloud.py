@@ -1,7 +1,7 @@
 """超算互联网（SCNet）帮忙打局：昆山从头打，西南从尾打，碰头就停；每打完一局就传回来。
 用法：在脚本里 cloud.start(上限核时)，之后 arena.play 的对局都送到超算上。密钥只从 AK_SK_*.xlsx 里读，不存、不显示。"""
 
-import atexit, glob, gzip, hashlib, hmac, io, json, os, re, signal, subprocess, sys, tarfile, threading, time, zipfile
+import atexit, glob, gzip, hashlib, hmac, io, json, os, re, signal, socket, subprocess, sys, tarfile, threading, time, zipfile
 import http.client, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -49,6 +49,90 @@ for p in $(seq $2); do loop $p & done; wait; echo "用时 $SECONDS 秒"; times
 '''
 
 
+# 连超算不走代理：Mac 上的代理会把域名换成假地址，西南经常因此连不上，直连只要 0.1 秒。只管这两个网站，不动系统设置
+DIRECT = ('.scnet.cn', '.hpccube.com')
+REAL = {}  # 域名 → (真地址, 什么时候查的)
+
+
+def card():
+    """真网卡的名字和本机地址；找不到就是 None"""
+    for n in ('en0', 'en1', 'en2', 'en3', 'en4', 'en5', 'en6', 'en7'):
+        ip = subprocess.run(['ipconfig', 'getifaddr', n], capture_output=True, text=True).stdout.strip()
+        if ip:
+            return n
+    return None
+
+
+def bind(k, name):
+    k.setsockopt(socket.IPPROTO_IP, 25, socket.if_nametoindex(name))  # 25 = IP_BOUND_IF：只从这张网卡出去
+
+
+def real(host, name):
+    """直接问国内的公共 DNS，拿真地址，记 10 分钟"""
+    if host in REAL and time.time() - REAL[host][1] < 600:
+        return REAL[host][0]
+    q = b''.join(bytes([len(p)]) + p.encode() for p in host.split('.')) + b'\0\0\1\0\1'
+    for dns in ('223.5.5.5', '119.29.29.29', '114.114.114.114'):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as k:
+            try:
+                bind(k, name)
+                k.settimeout(2)
+                tag = os.urandom(2)
+                k.sendto(tag + b'\1\0\0\1\0\0\0\0\0\0' + q, (dns, 53))
+                r = k.recvfrom(2048)[0]
+            except OSError:
+                continue
+        i = 12 + len(q)
+        for _ in range(int.from_bytes(r[6:8], 'big') if r[:2] == tag else 0):
+            while r[i] and r[i] < 192:
+                i += r[i] + 1
+            i += 2 if r[i] else 1
+            kind, n = int.from_bytes(r[i : i + 2], 'big'), int.from_bytes(r[i + 8 : i + 10], 'big')
+            if kind == 1 and n == 4:
+                REAL[host] = '.'.join(map(str, r[i + 10 : i + 14])), time.time()
+                return REAL[host][0]
+            i += 10 + n
+    return REAL[host][0] if host in REAL else None
+
+
+class Straight(http.client.HTTPSConnection):
+    """从真网卡连真地址；证书照样按域名检查"""
+
+    def connect(s):
+        name = card()
+        ip = name and real(s.host, name)
+        if not ip:
+            return super().connect()
+        k = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            bind(k, name)
+            k.settimeout(min(s.timeout or 40, 40))
+            k.connect((ip, s.port))
+            k.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            s.sock = s._context.wrap_socket(k, server_hostname=s.host)
+        except BaseException:
+            k.close()
+            raise
+
+
+class StraightHandler(urllib.request.HTTPSHandler):
+    def https_open(s, q):
+        return s.do_open(Straight, q, context=s._context)
+
+
+STRAIGHT = urllib.request.build_opener(urllib.request.ProxyHandler({}), StraightHandler())
+
+
+def way(u):
+    """上传用的 curl 也走同一条路"""
+    p = urllib.parse.urlparse(u)
+    if not p.hostname.endswith(DIRECT):
+        return []
+    name = card()
+    ip = name and real(p.hostname, name)
+    return ['--noproxy', '*', '--interface', name, '--resolve', f'{p.hostname}:{p.port or 443}:{ip}'] if ip else []
+
+
 def web(m, u, h=None, d=None, form=None, t=40, raw=False):
     b = (
         json.dumps(d).encode()
@@ -62,7 +146,8 @@ def web(m, u, h=None, d=None, form=None, t=40, raw=False):
     kind = 'application/x-www-form-urlencoded' if form else 'application/json'
     q = urllib.request.Request(u, method=m, headers={'Content-Type': kind, **(h or {})}, data=b)
     try:
-        z = urllib.request.urlopen(q, timeout=t).read()
+        go = STRAIGHT.open if urllib.parse.urlparse(u).hostname.endswith(DIRECT) else urllib.request.urlopen
+        z = go(q, timeout=t).read()
     except urllib.error.HTTPError as e:
         z = b'' if raw else e.read()
     except (OSError, http.client.HTTPException) as e:
@@ -151,7 +236,19 @@ class Place:
     def put(s, f, d, name):
         def go():
             r = subprocess.run(
-                ['curl', '-sS', '--max-time', '400', '-H', '@-', '--form-string', 'cover=cover', '--form-string', f'path={d}']
+                [
+                    'curl',
+                    '-sS',
+                    *way(s.disk),
+                    '--max-time',
+                    '400',
+                    '-H',
+                    '@-',
+                    '--form-string',
+                    'cover=cover',
+                    '--form-string',
+                    f'path={d}',
+                ]
                 + ['-F', f'file=@{f};filename={name}', s.disk + 'upload'],
                 input=f'token: {s.h["token"]}\n',
                 capture_output=True,
