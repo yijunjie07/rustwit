@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""按小队记功行不行得通？只打局、只验证，不训练。
+"""按小队记功：指挥的每个命令，看那个小队自己之后是赚是赔。
 bench/squads.py play 目录 --games 2000 --cloud inf   她打自己，另外记下每个小队每次下令后打掉多少、损失多少
 bench/squads.py check 目录                           先看换命令能不能改变小队的战绩，再看对小队好的命令对全军是不是也好
+bench/squads.py learn 目录                           用这些局练一轮，每过一遍存一版：目录/练N.mind
+bench/squads.py exam 新.mind[,更新.mind] --cloud inf    考试：对手写指挥，对起点
 play 要用带记录功能的程序：RW_BUILD=…/build"""
 
 import argparse, collections, glob, os, pickle, random, sys, time
@@ -162,22 +164,149 @@ def check(out, mind, part):
             say(f'    对 {y}：{up.sum() / down.sum():+.3f}（{lo:+.3f} 到 {hi:+.3f}）{"  ←" if lo > 0 or hi < 0 else ""}')
 
 
+def learn(out, mind, window, far, trust=0.4, lr=1e-4, curious=0.01):
+    """练一轮。估分员只给没学过的那一半局打分；它的话只信四成（check 里量出来的），剩下的看真实结果"""
+    import torch
+    from whose import DEV, critic
+
+    t0 = time.time()
+    L = open(out + '/练习.txt', 'a')
+
+    def say(*x):
+        print(f'[{time.time() - t0:.0f} 秒]', *x, flush=True)
+        print(*x, file=L, flush=True)
+
+    D, W, G, Z = [], [], [], []
+    for f in sorted(glob.glob(out + '/局*.pkl')):
+        for g, _, R, _ in pickle.load(open(f, 'rb')):
+            for t in (0, 1):
+                c, w = R[t]
+                D += c
+                W += w
+                G += [(g['map'], g['seed'])] * len(c)
+                Z.append(g['fates'][t][:, WINDOWS.index(window)])
+    u, G = np.unique(np.array([f'{m}{k}' for m, k in G]), return_inverse=True)
+    Z = np.concatenate(Z)
+    y = np.clip((Z[:, 0] - Z[:, 1]) / 1000, -5, 5)
+    y = ((y - y.mean()) / y.std()).astype('f4')
+    X = np.stack([c[3] for c in D]).astype('f4') / 100
+    XA = np.hstack([X, np.stack([c[4].open()[c[1]] for c in D]).astype('f4') / 100])
+    ma, sa = XA.mean(0), XA.std(0) + 1e-2
+    XA = (XA - ma) / sa
+    say(f'{len(u)} 局，{len(D)} 次下令，看小队之后 {window} 秒')
+    f = lambda q: torch.from_numpy(np.asarray(q, 'f4')).to(DEV)
+    MA, SA = f(ma), f(sa)
+    r = np.random.default_rng(11)
+    half = (r.permutation(len(u)) % 2)[G]
+    Q, base = {}, np.zeros(len(D), 'f4')
+    for z in (0, 1):
+        ids, other = np.where(half == z)[0], np.where(half != z)[0]
+        b, _ = critic(XA[ids][:, : general.S], y[ids], G[ids], z)
+        Q[z], good = critic(XA[ids], y[ids], G[ids], z)
+        with torch.no_grad():
+            base[other] = torch.cat([b(f(XA[i][:, : general.S]))[:, 0] for i in np.array_split(other, 20)]).cpu().numpy()
+        say(f'  估分员 {z + 1}：能猜中 {100 * good:.1f}%')
+    del X, XA
+    rest, side = f(y - base), torch.from_numpy(half).to(DEV)
+    took = torch.from_numpy(np.array([c[1] for c in D], 'i8')).to(DEV)
+    net = grand.build(96, 3, S=general.S, A=general.C).to(DEV)
+    net.load_state_dict(torch.load(mind + '.pt', map_location=DEV)['net'])
+    par = [q for m, q in net.named_parameters() if not m.startswith('worth')]
+
+    def look(i):
+        """这一批的把握，和估分员给每个选择打的分"""
+        j = torch.from_numpy(i).to(DEV)
+        g, n, x, c, m, _ = general.tensors([D[q] for q in i], [W[q] for q in i], DEV)
+        with torch.no_grad():
+            full = (torch.cat([x[:, None].expand(-1, c.shape[1], -1), c], 2) - MA) / SA
+            v = torch.where(side[j, None] == 0, Q[1](full)[..., 0], Q[0](full)[..., 0])
+            v = trust * v.masked_fill(torch.arange(c.shape[1], device=DEV)[None] >= m[:, None], 0)
+        return j, torch.log_softmax(net(g, n, x, c, m)[0] / general.HEAT, 1), v
+
+    # 起点的把握；顺便按局分 16 份，看各份觉得该往哪改像不像
+    P0, A0, way = torch.zeros(len(D), device=DEV), torch.zeros(len(D), device=DEV), []
+    fold, ids = (r.permutation(len(u)) % 16)[G], np.arange(len(D))
+    for k in range(16):
+        total = None
+        for i in grand.batches(D, W, ids[fold == k], 1024):
+            j, l, v = look(i)
+            lp, p = l.gather(1, took[j, None])[:, 0], l.exp()
+            with torch.no_grad():
+                P0[j] = lp.detach()
+                A0[j] = v.gather(1, took[j, None])[:, 0] - (p * v).sum(1)
+            z = torch.autograd.grad((p * v).sum() + (lp * (rest[j] - A0[j])).sum(), par)
+            z = torch.cat([q.flatten() for q in z])
+            total = z if total is None else total + z
+        way.append(total.cpu().numpy())
+        if DEV == 'mps':
+            torch.mps.empty_cache()
+    way, like = np.array(way), []
+    for _ in range(200):
+        o = r.permutation(16)
+        a, b = way[o[:8]].sum(0), way[o[8:]].sum(0)
+        like.append(float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b))))
+    gap = np.abs(P0.exp().cpu().numpy() - np.array([c[2] for c in D]))
+    say(
+        f'信号 {np.mean(like):.2f}（按全军算时最多 0.39）；把握和游戏里差：中间 {np.median(gap):.4f}，最差百分之一 {np.quantile(gap, 0.99):.4f}'
+    )
+    assert np.median(gap) < 0.005 and np.quantile(gap, 0.99) < 0.08, '学习时算的概率和游戏里的对不上'
+    op = torch.optim.Adam(net.parameters(), lr=lr, eps=1e-5)
+    for ep in range(1, 9):
+        kl, en, up = [], [], []
+        for i in grand.batches(D, W, ids, 1024, r):
+            j, l, v = look(i)
+            p, d = l.exp(), l.gather(1, took[j, None])[:, 0] - P0[j]
+            q, a = d.exp(), rest[j] - A0[j]
+            e = -(p * l.clamp(min=-30)).sum(1).mean()
+            loss = -(p * v).sum(1).mean() - torch.min(q * a, q.clamp(0.8, 1.2) * a).mean() - curious * e
+            op.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(net.parameters(), 0.5)
+            op.step()
+            kl.append((q - 1 - d).detach().mean())
+            en.append(e.detach())
+            up.append((q * rest[j]).detach().mean())
+            if len(kl) % 100 == 0 and DEV == 'mps':
+                torch.mps.empty_cache()
+        moved, mean = torch.stack(kl[-50:]).mean().item(), lambda v: torch.stack(v[-200:]).mean().item()
+        say(f'第 {ep} 遍：改动 {moved:.3f}，犹豫 {mean(en):.2f}，小队战绩预计变好 {mean(up) - rest.mean().item():+.3f}')
+        grand.store(net.cpu(), f'{out}/练{ep}.mind')
+        net.to(DEV)
+        if moved > far:
+            break
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('what', choices=['play', 'check'])
+    p.add_argument('what', choices=['play', 'check', 'learn', 'exam'])
     p.add_argument('out')
     p.add_argument('--mind', default=general.B + '指挥-模仿.mind')
     p.add_argument('--games', type=int, default=2000)
     p.add_argument('--hold', type=int, default=8)
     p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--part', type=float, default=0.5, help='check 时抽几成命令')
+    p.add_argument('--window', type=int, default=30, choices=WINDOWS, help='learn：看小队下令后多少秒')
+    p.add_argument('--far', type=float, default=0.05, help='learn：改动超过这么多就停')
+    p.add_argument('--seeds', type=int, default=23)
+    p.add_argument('--first', type=int, default=96000, help='exam：第一颗种子')
     p.add_argument('--cloud', type=float, default=0)
     a = p.parse_args()
     general.HOLD = a.hold
     if a.cloud:
         cloud.SKIP += ['*.buys', '*.fields', '*.done.csv', '*deeds.csv']
         cloud.start(a.cloud)
-    play(a.out, a.games, a.mind, a.jobs) if a.what == 'play' else check(a.out, a.mind, a.part)
+    if a.what == 'play':
+        play(a.out, a.games, a.mind, a.jobs)
+    elif a.what == 'check':
+        check(a.out, a.mind, a.part)
+    elif a.what == 'learn':
+        learn(a.out, a.mind, a.window, a.far)
+    else:
+        for new in a.out.split(','):
+            for foe, name in (('', '手写指挥'), (os.path.abspath(a.mind), '起点')):
+                line = f'{new} 对{name}：' + general.test(new, a.seeds, a.jobs, a.first, '0.3', foe)
+                print(line, flush=True)
+                print(line, file=open(os.path.dirname(os.path.abspath(new)) + '/考试.txt', 'a'), flush=True)
 
 
 if __name__ == '__main__':
