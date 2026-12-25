@@ -133,6 +133,15 @@ def kinds(out, old):
     print(f'{Q.shape[1]} 条主轴，一共 {Map(out).dim} 个数')
 
 
+def reach(out, old):
+    """再加几样朴素事实：买兵时“这种兵到得了敌人家吗”，指挥时“是慢队、快队还是气垫队在进攻”；空军没目标时去敌人老家看看（要不要）"""
+    q = np.load(old + '/轴.npz')
+    os.makedirs(out, exist_ok=True)
+    more = {k: q[k] for k in q.files if k not in ('facts', 'spare', 'yes')}
+    np.savez(out + '/轴.npz', facts=15, spare=2, yes=[*map(str, q['yes']), 'seek'], **more)
+    print(f'一共 {Map(out).dim} 个数')
+
+
 def grow(out, old, src, n=8):
     """下一张地图。新的轴只管 10 分钟以后：以前的轴都是整局一起动的，而多数局到不了那么晚，后期的偏好几乎没练过"""
     q, G = np.load(old + '/轴.npz'), [g for g in games(src) if g.get('go')]
@@ -172,7 +181,7 @@ class Map:
             s.genes_ = [(str(g), float(b), float(t)) for g, b, t in zip(q['gene'], q['base'], q['step'])]
         s.facts, s.yes = int(q['facts']) if 'facts' in q.files else 5, [str(v) for v in q['yes']] if 'yes' in q.files else []
         s.fund = float(q['fund']) if 'fund' in q.files else 0
-        s.spare = int('spare' in q.files)  # 同类工厂闲着时还爱不爱再造
+        s.spare = int(q['spare']) if 'spare' in q.files else 0  # 买兵另加几样事实：同类工厂闲着几成、这种兵到得了敌人家吗
         s.rest = q['rest'] if 'rest' in q.files else np.zeros(len(s.genes_))  # 原来的她在哪：enough 原来是关着的
         s.sites = int(q['sites']) if 'sites' in q.files else 0
         s.still = [str(v) for v in q['still']] if 'still' in q.files else []  # 证明过有害或没用，不再试

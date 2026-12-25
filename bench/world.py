@@ -135,6 +135,10 @@ def old(dirs, M):
     for d in dirs:
         m, L = atlas.Map(d), factory.rows(d + '/对局.jsonl')
         for q in L:
+            if 'at' in q:  # 看开局的局
+                z = [None if z is None else atlas_fit.lift(M, np.array(z), m) for z in q['z']]
+                R.append(dict(at=tuple(q['at']), z=z, foe=q['foe'], y=soft(q)))
+                continue
             if 'cuts' in q and any(p[0] != p[1] for p in q['z']):
                 continue  # 中途换过打法的不要
             up = lambda z: atlas_fit.lift(M, np.array(z), m)
@@ -153,10 +157,10 @@ def learn(a, M, B, say):
     eye = Eye(M, [B[k] for k in a.start.split(',')], far=a.step)
     box, mu, wild = a.out + '/对局.jsonl', threading.Lock(), np.load(panel.TEMPERS)
     foes, past = a.foes.split(',') if a.foes else [], [q for q in old(a.old.split(',') if a.old else [], M) if q['at'] in F]
-    by = collections.defaultdict(list)
+    by = [collections.defaultdict(list), collections.defaultdict(list)]  # 陆路通的、不通的，分开抽
     for p in P:
-        by[p[0]].append(p)
-    names = sorted(by)
+        by[int(p[3]['land'] == 0)][p[0]].append(p)
+    names = [sorted(b) for b in by]
     eyes = [Eye(M, eye.start, [], a.step)]  # 每学一轮，后面开的局就用新的
     while os.path.exists(f'{a.out}/轮{len(eyes)}.npz'):
         w = np.load(f'{a.out}/轮{len(eyes)}.npz')
@@ -165,7 +169,8 @@ def learn(a, M, B, say):
     fin = [len(R)]
 
     def pick(g):
-        m, i, j, *_ = (v := by[names[int(g.integers(len(names)))]])[int(g.integers(len(v)))]
+        w = int(g.random() < a.water)
+        m, i, j, *_ = (v := by[w][names[w][int(g.integers(len(names[w])))]])[int(g.integers(len(v)))]
         return m, i, j
 
     def one(k):
@@ -221,7 +226,7 @@ def learn(a, M, B, say):
     slow = {p[0] for p in P if not p[3]['land'] or p[3]['size'] > 1.5}
     cloud.FIRST[0] = lambda cmd: any(x.startswith('maps/skirmish/') and x[14:] in slow for x in cmd)
     while len(eyes) <= a.rounds:
-        need = len(eyes) * a.games - fin[0]
+        need = (len(eyes) - a.head) * a.games - fin[0]
         if need > 0.15 * a.games:  # 每轮总有几局太长回不来，差一点就不补了
             k0 = 1 + max((q['k'] for q in factory.rows(box)), default=-1)
             general.many(range(k0, k0 + need), a.jobs, one)
@@ -310,6 +315,8 @@ def main():
     p.add_argument('--share', type=float, default=0.4)
     p.add_argument('--rounds', type=int, default=5)
     p.add_argument('--games', type=int, default=1200, help='每打完多少局学一次')
+    p.add_argument('--water', type=float, default=0.5, help='几成的局放在陆路不通的开局上')
+    p.add_argument('--head', type=int, default=0, help='先用旧局学几轮，再开始打')
     p.add_argument('--far', type=float, default=13)
     p.add_argument('--step', type=float, default=5)
     p.add_argument('--who', default='')

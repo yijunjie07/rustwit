@@ -16,7 +16,7 @@ import java.util.*;
  */
 final class Buyer {
     /** Facts that only a temper may weigh; the net has never seen them: is it to be built behind the enemy? */
-    static final int MORE = 2;
+    static final int MORE = 3;
     /** Plain facts of a place where a turret or a factory could go. */
     static final int P = 11;
     static final int A = 41, S = Commander.NX + 8 + Guess.K;
@@ -27,6 +27,7 @@ final class Buyer {
         s act;
         boolean place, front, far;
         float spare; // for one more factory: how many of its kind stand idle
+        float goes;
         int pool = -1;
         int cost;
         float[] f;
@@ -435,6 +436,7 @@ final class Buyer {
                     f = Arrays.copyOf(f, way[0].length);
                     f[A] = o.far ? 1 : 0;
                     if (f.length > A + 1) f[A + 1] = o.spare;
+                    if (f.length > A + 2) f[A + 2] = o.goes;
                 }
                 o.p += likes(way, b.plan != null ? b.plan.cuts : cuts, f, tick);
             }
@@ -723,6 +725,42 @@ final class Buyer {
         return f != null && h != null && Game.dist(f[0], f[1], x, y) < 300 && Game.dist(h.eo, h.ep, x, y) > 450 ? far : near;
     }
 
+    /** Can this kind of unit get to the enemy's home at all? 1 yes, -1 no, 0 for what is not meant to go there. */
+    private float goes(Info i, int tick) {
+        if (i.building || !i.combat || !i.ground) return 0; // fighters are for the sky at home
+        if (i.flies) return 1;
+        if (tick >= lookedAt + 600) {
+            lookedAt = tick;
+            arrives.clear();
+        }
+        Boolean r = arrives.get(i.move);
+        if (r == null) arrives.put(i.move, r = i.naval ? sails(i.move) : arrives(i.move));
+        return r ? 1 : -1;
+    }
+    private final Map<com.corrodinggames.rts.game.units.ao, Boolean> arrives =
+            new HashMap<com.corrodinggames.rts.game.units.ao, Boolean>();
+    private int lookedAt = -9999;
+    private boolean arrives(com.corrodinggames.rts.game.units.ao how) {
+        y h = b.eyes.home;
+        return h != null && b.enemyKnown && Game.reach(b.me, h.eo, h.ep, b.enemyX, b.enemyY, how);
+    }
+    /** Ships: is there water close to the enemy's home that can be reached from water close to ours? */
+    private boolean sails(com.corrodinggames.rts.game.units.ao how) {
+        y h = b.eyes.home;
+        if (h == null || !b.enemyKnown) return false;
+        for (int r = 150; r <= 750; r += 200)
+            for (int k = 0; k < 12; k++) {
+                float x = h.eo + (float) Math.cos(k * Math.PI / 6) * r, y = h.ep + (float) Math.sin(k * Math.PI / 6) * r;
+                if (!b.me.a(x, y, x, y, how)) continue;
+                for (int q = 100; q <= 400; q += 100)
+                    for (int j = 0; j < 12; j++)
+                        if (b.me.a(x, y, b.enemyX + (float) Math.cos(j * Math.PI / 6) * q,
+                                    b.enemyY + (float) Math.sin(j * Math.PI / 6) * q, how))
+                            return true;
+            }
+        return false;
+    }
+
     // ---------- the plain facts about a choice ----------
     private static float lg(double v) { return (float) (Math.log(1 + Math.max(0, v) / 500)); }
     private void facts(Option o, int tick, float income, int idle, int workers) {
@@ -731,6 +769,7 @@ final class Buyer {
         Info i = Info.of(o.type != null ? o.type : o.actor.r());
         String n = i.name;
         boolean up = !o.place && (o.type == null || i.building);
+        if (b.plan != null || whim != null && whim[0].length > A + 2) o.goes = goes(i, tick);
         if (o.place && n.contains("Factory") && (b.plan != null || whim != null && whim[0].length > A + 1)) {
             int kin = 0;
             for (y u : e.buildings)

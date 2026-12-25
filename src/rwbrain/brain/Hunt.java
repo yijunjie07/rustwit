@@ -106,6 +106,10 @@ final class Hunt {
                 Game.attackMove(b.me, us, best.x, best.y);
             return;
         }
+        if (b.g.seek > .5f && ground && b.enemyKnown && !Game.visible(b.me, b.enemyX, b.enemyY)) {
+            Game.attackMove(b.me, us, b.enemyX, b.enemyY);
+            return;
+        }
         if (lastOnes()) {
             spreadOut(us, Game.AIR, tick);
             return;

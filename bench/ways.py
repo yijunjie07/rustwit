@@ -11,7 +11,7 @@ import numpy as np
 
 import atlas, atlas_fit, when
 
-A, C, MORE, MOREB, P, S = 41, 38, 12, 2, 11, 30  # 和 Buyer.A、General.C、General.MORE、Buyer.MORE、Buyer.P、Plan.S 一样
+A, C, MORE, MOREB, P, S = 41, 38, 15, 3, 11, 30  # 和 Buyer.A、General.C、General.MORE、Buyer.MORE、Buyer.P、Plan.S 一样
 
 
 def words(d, n=3):

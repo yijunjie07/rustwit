@@ -16,7 +16,7 @@ final class General {
     static final General[] OF = new General[128];
     static final int G = 26, C = 38, S = Commander.NX + G, MOST = 90;
     /** Facts that only a temper may weigh; the net has never seen them. */
-    static final int MORE = 12;
+    static final int MORE = 15;
     private static final int HOME = 0, MINE = 1, POOL = 2, THEIR_MINE = 3, BASE = 4, BUILDING = 5, FACTORY = 6, BUILDER = 7,
                              TROOPS = 8, SQUAD = 9, STAY = 10, TYPES = 11;
     private static final class Squad {
@@ -586,7 +586,8 @@ final class General {
      * Left or right of the straight way to the enemy; the same, seen from this squad's own side; how far their known mobile force
      * is from there, on average; how much of it is busy with our other squads; that, times how far away from there; around which
      * side it goes, and whether it goes around at all; how many more of ours are there or on the way than the guards call for;
-     * how far it is from where our other squads are busy; both again, times how far ahead we are; and that, for an attack.
+     * how far it is from where our other squads are busy; both again, times how far ahead we are; and that, for an attack;
+     * an attack by a slow, by a fast, by a hover squad.
      */
     private void more(Squad s, List<Option> all, int tick) {
         Eyes e = b.eyes;
@@ -625,7 +626,8 @@ final class General {
             float tied = force > 0 ? busy / force : 0;
             o.more = new float[] {side / span, side * Math.signum(own) / span, force > 0 ? far / force : 1, tied,
                     busy > 0 ? tied * Math.min(2, Game.dist(bx / busy, by / busy, o.x, o.y) / span) : 0, o.side, Math.abs(o.side),
-                    over, over * sup, apart, apart * sup, hit * sup};
+                    over, over * sup, apart, apart * sup, hit * sup, s.kind == 0 ? hit : 0, s.kind == 1 ? hit : 0,
+                    s.kind == 2 ? hit : 0};
         }
     }
 

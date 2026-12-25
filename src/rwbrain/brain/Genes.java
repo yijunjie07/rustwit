@@ -87,6 +87,11 @@ final class Genes {
      * whole army used to stand at the shore looking at one submarine.
      */
     float duel = 0;
+    /**
+     * Above 0.5: aircraft that know of no target fly to the enemy's start position to have a look. It used to be: no scout, no
+     * target, and a hundred helicopters stayed at home for the whole game.
+     */
+    float seek = 0;
 
     static Genes of(int team) {
         Genes g = new Genes();
