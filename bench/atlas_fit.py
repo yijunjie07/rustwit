@@ -21,9 +21,10 @@ def effect(M, Z):
     if 'ahead' in M.yes:  # 先出发只有不冻钱时才算数
         p[6] = p[6].copy()
         p[6][:, M.yes.index('ahead')] *= p[6][:, M.yes.index('keep')]
-    more = (
-        [p[7][:, :1] / 0.2, p[7][:, 1:2] * p[6][:, 2:3], p[7][:, 2:] / 1.5] if M.fund else []
-    )  # 爱不爱敌后，只有允许敌后建造时才算数
+    # 爱不爱敌后，只有允许敌后建造时才算数
+    more = [p[7][:, :1] / 0.2, p[7][:, 1:2] * p[6][:, 2:3], p[7][:, 2:] / 1.5] if M.fund else []
+    if M.sites:
+        more.append(np.minimum(p[8], 3))
     return np.hstack(
         [p[0] / 3.3, p[1] * share / 1.5, p[2] / 2, p[3] * share / 0.8, p[4] / 0.27, p[5], *[2 * q for q in p[6:7]], *more]
     )
@@ -36,7 +37,13 @@ def names(M):
         f = [*f, '人手已够', '人手已够×优势', '离别队远', '离别队远×优势', '进攻×优势'][: M.facts]
         r += [f'分工{k + 1}' for k in range(M.role.shape[1])] + [f + '（甲）' for f in f] + [f + '（乙）' for f in f]
         r += ['慢队分工', '快队分工', '悬浮队分工']
-    return r + [g[0] for g in M.genes_] + M.yes + (['边打边攒', '多爱敌后', '厂闲还造'][: 2 + M.spare] if M.fund else [])
+    return (
+        r
+        + [g[0] for g in M.genes_]
+        + M.yes
+        + (['边打边攒', '多爱敌后', '厂闲还造'][: 2 + M.spare] if M.fund else [])
+        + ['离敌近', '偏哪边', '离工人远', '危险', '有兵', '有塔', '有家当', '部队去处', '近敌矿', '刚丢过', '老地方'][: M.sites]
+    )
 
 
 def shares(cuts):
@@ -94,6 +101,10 @@ def load(outs, src=None, panels=()):
                     continue
                 p = q['z'] if 'cuts' in q else [[z] for z in q['z']]
                 q['plans'] = [[lift(M, np.array(z), old) for z in v] for v in p]
+                for v in q['plans']:  # 中途换打法时只换性子；手写的数字、分工几成、要不要，整局都是第一种的
+                    for z in v[1:]:
+                        k = slice(M.at[M.where if M.role is None else 4], M.at[M.where + 2] + 1 if M.fund else M.dim)
+                        z[k] = v[0][k]
                 q['part'] = [shares(c) if 'cuts' in q else [1.0] for c in q.get('cuts', [0, 0])]
                 q['z'] = [v[0] if len(v) == 1 or p[t][0] == p[t][1] else None for t, v in enumerate(q['plans'])]  # None：中途换过
                 rows.append(q)
@@ -294,7 +305,8 @@ class Chart:
                 z[yes] = np.clip(z[yes], 0, 1)
             if M.fund:
                 k = M.at[M.where + 2]
-                z[k], z[k + 1 :] = np.clip(z[k], 0, M.fund), np.clip(z[k + 1 :], -3, 3)
+                z[k] = np.clip(z[k], 0, M.fund)
+                z[k + 1 :] = np.clip(z[k + 1 :], -3, 3)
             return M.fix(z) if M.still else z
 
         E = np.eye(M.dim) * 1e-2

@@ -33,6 +33,7 @@ YES4, FUND = [*YES, 'hidden'], 0.6  # 第四张再加：能不能在敌后建造
 SCREEN = [('heat', 0.3, 0.7), ('calm', 0.3, 0.7), ('hold', 8, 0.8), ('ask', 60, 0.8), ('leash', 700, 0.5), ('joinFar', 400, 0.6)]
 SCREEN += [('help', 2, 0.8), ('helpFar', 350, 0.8), ('flee', 1, 1.0), ('ban', 15, 1.0), ('homeFar', 450, 0.5)]
 SCREEN += [('frontFar', 260, 0.6), ('grab', 360, 0.4)]
+SITE = 11  # 前线的炮塔和工厂造在哪：对一个地点的 11 样事实各有多看重（Buyer.P）；最后一样是“老地方”（离敌人最近的自家建筑旁）
 SPLIT = ['splitSlow', 'splitFast', 'splitHover']  # 慢的、快的、悬浮的小队，各有几成听第二套性子
 FACT = 2.5  # 只有性子看得见的事实（General.MORE；第二张地图 5 样，第三张加“绕哪边、绕不绕”是 7 样）；它们的波动大约 0.4，乘 2.5 就和别的特征一样有分量
 
@@ -136,7 +137,8 @@ def grow(out, old, src, n=8):
     else:
         more.update(base=q['base'], step=q['step'], rest=q['rest'])
     more = {'rest': rest, **more}
-    more['yes'] = [str(v) for v in q['yes']] + [v for v in ('keep', 'ahead') if v not in q['yes']]
+    more['yes'] = [str(v) for v in q['yes']] + [v for v in ('keep', 'ahead', 'one') if v not in q['yes']]
+    more['sites'] = SITE
     np.savez(out + '/轴.npz', axes=Q, gene=gene, facts=12, spare=1, still=['flank', 'hidden', 'forward', 'fund'], **more)
     print(f'{Q.shape[1]} 条主轴，一共 {Map(out).dim} 个数')
 
@@ -156,9 +158,20 @@ class Map:
         s.fund = float(q['fund']) if 'fund' in q.files else 0
         s.spare = int('spare' in q.files)  # 同类工厂闲着时还爱不爱再造
         s.rest = q['rest'] if 'rest' in q.files else np.zeros(len(s.genes_))  # 原来的她在哪：enough 原来是关着的
+        s.sites = int(q['sites']) if 'sites' in q.files else 0
         s.still = [str(v) for v in q['still']] if 'still' in q.files else []  # 证明过有害或没用，不再试
         more = [] if s.role is None else [s.role.shape[1], s.facts, s.facts, len(SPLIT)]
-        s.at = np.cumsum([0, s.n, *more, len(s.genes_), *([len(s.yes)] if s.yes else []), *([2 + s.spare] if s.fund else [])])
+        s.at = np.cumsum(
+            [
+                0,
+                s.n,
+                *more,
+                len(s.genes_),
+                *([len(s.yes)] if s.yes else []),
+                *([2 + s.spare] if s.fund else []),
+                *([s.sites] if s.sites else []),
+            ]
+        )
         s.where = len(more) + 1  # 手写的数字是第几段
         s.dim = int(s.at[-1])
 
@@ -166,7 +179,12 @@ class Map:
         """原来的她"""
         z = np.zeros(s.dim)
         z[s.at[s.where] : s.at[s.where + 1]] = s.rest
+        if s.sites:
+            z[-1] = 9  # 永远在老地方
         return z
+
+    def site(s, z):
+        return np.round(2 * s.part(z, -1), 2)
 
     def part(s, z, k):
         k %= len(s.at) - 1
@@ -217,6 +235,8 @@ class Map:
             go2 += [*(u + d), *(FACT * s.part(plans[k], 3))]
         f = lambda v: ','.join(f'{q:.4g}' for q in v)
         r = [f'-Drwbrain.cuts.{t}=' + ','.join(map(str, edge)), f'-Drwbrain.whim.{t}={f(buy)}', f'-Drwbrain.urge.{t}={f(go)}']
+        if s.sites and s.part(plans[0], -1)[-1] < 6:
+            r.append(f'-Drwbrain.site.{t}={f(s.site(plans[0]))}')
         return r + ([f'-Drwbrain.urge2.{t}={f(go2)}'] if go2 else [])
 
 
@@ -239,7 +259,7 @@ def draw(r, M, far):
     if M.fund:
         k = M.at[M.where + 2]
         z[k] = r.uniform(0, M.fund) * (r.random() < 0.6)
-        z[k + 1 :] *= 1.5
+        z[k + 1 : k + 2 + M.spare] *= 1.5
     return np.round(z, 2)
 
 

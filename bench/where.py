@@ -21,6 +21,7 @@ def main():
     p.add_argument('--seed', type=int, default=530000)
     p.add_argument('--foe', default='原版1.8倍')
     p.add_argument('--extra', default='')
+    p.add_argument('--every', type=int, default=30, help='几秒记一次')
     p.add_argument('--out', required=True)
     a = p.parse_args()
     M, wild, t, real = atlas.Map(a.atlas), np.load(panel.TEMPERS), a.seat, arena.play
@@ -37,7 +38,7 @@ def main():
         return g
 
     arena.play = spy
-    mine = panel.seat(t, general.BRAIN, True, M.options(t, [z])) + ['-Drwbrain.watch=true'], M.genes(z) + a.extra
+    mine = panel.seat(t, general.BRAIN, True, M.options(t, [z])) + [f'-Drwbrain.watch={a.every}'], M.genes(z) + a.extra
     van = isinstance(panel.FOES[a.foe], int)
     g = panel.play((m, a.seed, t, mine, ([], None) if van else panel.foe(a.foe, 1 - t, wild), panel.FOES[a.foe] if van else 0))
     print(m, '座', t, g['score'], g['minutes'], '分钟')

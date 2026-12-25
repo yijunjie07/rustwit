@@ -11,7 +11,7 @@ import numpy as np
 
 import atlas, atlas_fit, when
 
-A, C, MORE, MOREB, S = 41, 38, 12, 2, 30  # 和 Buyer.A、General.C、General.MORE、Buyer.MORE、Plan.S 一样
+A, C, MORE, MOREB, P, S = 41, 38, 12, 2, 11, 30  # 和 Buyer.A、General.C、General.MORE、Buyer.MORE、Buyer.P、Plan.S 一样
 
 
 def words(d, n=3):
@@ -38,7 +38,8 @@ def write(out, M, Z, text, start, here, worth, how, mu, sd, heat, margin, every,
             second[:, :C] += (M.role @ M.part(z, 1) * M.sd[123:]).reshape(3, C)
             n = len(M.part(z, 2))
             go[:, C : C + n], second[:, C : C + n] = atlas.FACT * M.part(z, 2), atlas.FACT * M.part(z, 3)
-        b += f(buy.ravel()) + f(go.ravel()) + f(second.ravel()) + f([start[k]])
+        site = np.repeat(M.site(z)[None], 3, 0) if M.sites else np.zeros((3, P))
+        b += f(buy.ravel()) + f(go.ravel()) + f(second.ravel()) + f(site.ravel()) + f([start[k]])
         b += struct.pack('>i', len(here)) + b''.join(s(m) + f([v[k]]) for m, v in here.items())
         b += f([worth[k]]) + f(how[k])
     with open(out + '.tmp', 'wb') as o:

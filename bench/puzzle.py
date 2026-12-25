@@ -32,6 +32,7 @@ def main():
     p.add_argument('--check', type=int, default=200, help='最后每种打几局')
     p.add_argument('--first', type=int, default=600000)
     p.add_argument('--center', help='从这个点出发，不从原来的她出发')
+    p.add_argument('--early', type=int, default=4, help='家底差几倍满一分钟就算输；对家底厚的原版要放宽，不然看不出谁撑得更久')
     p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--cloud', type=float, default=0)
     a = p.parse_args()
@@ -49,7 +50,7 @@ def main():
     def one(j):
         r, k, z = j
         m, t = N[k % len(N)], a.seat if a.seat < 2 else k // len(N) % 2
-        mine = panel.seat(t, general.BRAIN, True, M.options(t, [z])), M.genes(z)
+        mine = panel.seat(t, general.BRAIN, True, M.options(t, [z])) + [f'-Drwbrain.early={a.early}'], M.genes(z)
         them = ([], None) if van else panel.foe(a.foe, 1 - t, wild)
         g = panel.play((m, a.first + 10000 * r + k, t, mine, them, panel.FOES[a.foe] if van else 0))
         if not g.pop('error'):

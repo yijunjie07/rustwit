@@ -85,7 +85,7 @@ def keep(name, M, z):
         json.dump(q, f, ensure_ascii=False, indent=0)
 
 
-def exam(out, M, book, who, foes, first, seeds, jobs, extra='', maps=None, seats=(0, 1)):
+def exam(out, M, book, who, foes, first, seeds, jobs, extra='', maps=None, seats=(0, 1), opt=''):
     """返回 {(名字, 考官, 图, 种子, 出生点): 得分}"""
     os.makedirs(out, exist_ok=True)
     hold, box, mu, R = atlas.lock(out), out + '/对局.jsonl', threading.Lock(), {}
@@ -100,6 +100,8 @@ def exam(out, M, book, who, foes, first, seeds, jobs, extra='', maps=None, seats
         w, f, m, s, t = k
         z = book.get(f'{w}|{m}|{t}', book.get(w)) if w != '她' else M.zero()
         mine = seat(t, general.BRAIN, True, M.options(t, [z])), M.genes(z) + (f',{extra}' if extra and w != '她' else '')
+        if opt and w != '她':
+            mine = mine[0] + [f'-Drwbrain.{v.replace("=", f".{t}=")}' for v in opt.split(',')], mine[1]
         van = isinstance(FOES[f], int)
         g = play((m, s, t, mine, ([], None) if van else foe(f, 1 - t, wild), FOES[f] if van else 0))
         if g.pop('error'):
@@ -157,6 +159,7 @@ def main():
     p.add_argument('--first', type=int, default=500000)
     p.add_argument('--seeds', type=int, default=6)
     p.add_argument('--extra', default='', help='打法册里的打法都另加的数字，例如 mop=1')
+    p.add_argument('--opt', default='', help='打法册里的打法都另加的开关，例如 omni=true（只给考试用的作弊）')
     p.add_argument('--keep', help='名字=打法册里的名字：不考试，把这个打法冻结成考官')
     p.add_argument('--map', default='', help='只考名字里有这几个字的图')
     p.add_argument('--seat', type=int, help='只坐这个出生点')
@@ -174,7 +177,7 @@ def main():
         cloud.start(a.cloud)
     t0 = time.time()
     maps, seats = [m for m in arena.names() if a.map in m], (0, 1) if a.seat is None else (a.seat,)
-    L = tell(exam(a.out, atlas.Map(a.atlas), book, who, a.foes.split(','), a.first, a.seeds, a.jobs, a.extra, maps, seats))
+    L = tell(exam(a.out, atlas.Map(a.atlas), book, who, a.foes.split(','), a.first, a.seeds, a.jobs, a.extra, maps, seats, a.opt))
     with open(a.out + '/结果.txt', 'a') as f:
         for x in L:
             print(x, file=f)
