@@ -68,6 +68,12 @@ def march(f):
     return [round(float(v), 2) for v in np.r_[np.concatenate(q), min(out.min() / 60 if len(out) else 15, 15)]]
 
 
+def style(r):
+    """家底：三个时刻各有多少矿、厂、兵"""
+    i = [min(np.searchsorted(r[:, 0], q), len(r) - 1) for q in LOOK]
+    return [round(float(v), 2) for v in r[i][:, [records.H + c for c in COLS]].ravel()] if len(r) else None
+
+
 def one(j, keep=False):
     """whim：买兵的性子 3x41，后面可以接指挥的性子 3x38"""
     m, seed, whim, side = j
@@ -91,10 +97,6 @@ def one(j, keep=False):
     go = [march(f'{g["dir"]}/log/team{t}.orders') for t in (0, 1)] if ARMY else [None, None]
     shutil.rmtree(a.work, ignore_errors=True)
     s = side or 0
-
-    def style(r):
-        i = [min(np.searchsorted(r[:, 0], q), len(r) - 1) for q in LOOK]
-        return [round(float(v), 2) for v in r[i][:, [records.H + c for c in COLS]].ravel()] if len(r) else None
 
     return dict(
         error=g['error'],
