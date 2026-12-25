@@ -66,7 +66,7 @@ final class General {
         urge = temper("rwbrain.urge.");
         other = temper("rwbrain.urge2.");
         cuts = Buyer.cuts(b.me.k, urge);
-        heat = Double.parseDouble(System.getProperty("rwbrain.calm." + b.me.k, "1"));
+        heat = Double.parseDouble(System.getProperty("rwbrain.calm." + b.me.k, System.getProperty("rwbrain.calm", "1")));
         if (leads && !f.equals("random")) try {
                 mind = World.Mind.load(new File(f));
             } catch (IOException x) {
@@ -82,7 +82,7 @@ final class General {
             });
     }
     static General of(Brain b) {
-        String f = System.getProperty("rwbrain.general." + b.me.k, "");
+        String f = System.getProperty("rwbrain.general." + b.me.k, System.getProperty("rwbrain.general", ""));
         return OF[b.me.k] = f.isEmpty() ? null : new General(b, f);
     }
 

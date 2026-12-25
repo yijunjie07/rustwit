@@ -12,11 +12,13 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 
-import arena, atlas, atlas_fit, cloud, general, panel
+import arena, atlas, atlas_fit, cloud, general, panel, world
 
 
 def worth(g):
-    """一局值几分：赢 1，平 0.5；输了也看撑了多久，最多 0.2"""
+    """一局值几分：赢 1；没打完看家底差，0.25 到 0.75；输了也看撑了多久，最多 0.2"""
+    if g['score'] == 0.5:
+        return 0.5 + 0.25 * float(np.tanh(g.get('rich', 0) * (1 if g['seat'] == 0 else -1)))
     return g['score'] if g['score'] else 0.2 * min(g['minutes'], 25) / 25
 
 
@@ -26,6 +28,8 @@ def main():
     p.add_argument('--atlas', required=True)
     p.add_argument('--map', default='Small')
     p.add_argument('--seat', type=int, default=1)
+    p.add_argument('--spots', help='任何一张图的两个出生点，例如 0,1')
+    p.add_argument('--name', help='不从 --center 出发，从 目录/打法册.npz 里的这个打法出发')
     p.add_argument('--foe', default='原来的她')
     p.add_argument('--rounds', type=int, default=5)
     p.add_argument('--games', type=int, default=720)
@@ -41,6 +45,8 @@ def main():
     R = [json.loads(l) for l in open(box) if l.endswith('\n')] if os.path.exists(box) else []
     wild, van = np.load(panel.TEMPERS), isinstance(panel.FOES[a.foe], int)
     N = arena.names() if a.map == '全部' else [m for m in arena.names() if a.map in m]
+    if a.spots:
+        N = [m for m in sorted(os.listdir(arena.MAPS)) if a.map in m and m.endswith('.tmx')][:1]
     if a.cloud:
         cloud.SKIP += ['*.buys', '*.fields', '*.grounds', '*.done.csv', '*deeds.csv']
         cloud.start(a.cloud)
@@ -51,6 +57,8 @@ def main():
         r, k, z = j
         m, t = N[k % len(N)], a.seat if a.seat < 2 else k // len(N) % 2
         mine = panel.seat(t, general.BRAIN, True, M.options(t, [z])) + [f'-Drwbrain.early={a.early}'], M.genes(z)
+        if a.spots:
+            mine[0].append(f'-Drwbrain.spots={a.spots}')
         them = ([], None) if van else panel.foe(a.foe, 1 - t, wild)
         g = panel.play((m, a.first + 10000 * r + k, t, mine, them, panel.FOES[a.foe] if van else 0))
         if not g.pop('error'):
@@ -69,10 +77,11 @@ def main():
     if M.role is not None:
         size[M.at[1] : M.at[2]], size[M.at[2] : M.at[4]], size[M.at[4] : M.at[5]] = 3.8, 2.0, 0.3
         size[M.at[M.where + 1] :] = 0.5
-    c = np.load(a.center)['z'].copy() if a.center else M.zero()
+    c = np.load(a.center)['z'].copy() if a.center else np.load(a.atlas + '/打法册.npz')[a.name].copy() if a.name else M.zero()
+    base = c.copy() if a.name else M.zero()
     for r in range(a.rounds):
         t0, rr = time.time(), np.random.default_rng([a.first, r])
-        Z = [atlas.draw(rr, M, 18 if r == 0 else 13) for _ in range(a.games)]
+        Z = [(world.wander if a.spots else atlas.draw)(rr, M, 18 if r == 0 else 13) for _ in range(a.games)]
         Z = [M.fix(np.round(c + z, 2)) for z in Z]
         G = batch(r, Z)
         # 用到目前为止所有的局，算往哪边挪更容易赢
@@ -93,7 +102,7 @@ def main():
     if M.yes:
         k = slice(M.at[M.where + 1], M.at[M.where + 2])
         c[k] = c[k] > 0.5
-    G = batch(100, [c] * a.check + [M.zero()] * a.check)
+    G = batch(100, [c] * a.check + [base] * a.check)
     for name, lo in (('找到的打法', 0), ('照平常打', a.check)):
         q = [x for x in G if lo <= x['k'] < lo + a.check]
         v = np.array([x['score'] for x in q])

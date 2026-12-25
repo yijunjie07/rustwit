@@ -137,6 +137,7 @@ final class Plan {
     }
     /** Reads the opening off the map and plays accordingly for the whole game. */
     private void look(int tick) {
+        long t0 = System.nanoTime();
         y h = b.eyes.home;
         Opening o = new Opening(b.me, h.eo, h.ep, b.enemyX, b.enemyY, b.macro.pools);
         double[] z = eye.look(o.f);
@@ -148,7 +149,7 @@ final class Plan {
         b.story.tell(tick, "看开局：" + o.words() + "。这局打算：" + eye.words(z));
         if (Boolean.getBoolean("rwbrain.sync"))
             System.out.println("EYE " + b.me.k + " " + Arrays.toString(o.f).replace(" ", "") + " "
-                    + Arrays.toString(z).replace(" ", "") + " " + now.genes);
+                    + Arrays.toString(z).replace(" ", "") + " " + now.genes + " ms=" + (System.nanoTime() - t0) / 1000000);
     }
     private void take(Way w, int tick, String why) {
         now = w;

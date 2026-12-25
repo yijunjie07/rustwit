@@ -12,6 +12,42 @@ import numpy as np
 import arena, atlas, factory, general, panel, whims, world
 
 
+# 行为 → 人话：做得比平常多|少。只给复盘用，不影响打法
+SAY = [
+    '手里多留钱|钱花得更光',
+    '多占矿|少占矿',
+    '多升二级矿|少升二级矿',
+    '多升三级矿|少升三级矿',
+    '工程兵多|工程兵少',
+    '陆军厂多|陆军厂少',
+]
+SAY += [
+    '空军厂多|空军厂少',
+    '船厂多|船厂少',
+    '已经能造重坦|还不急着造重坦',
+    '陆军多|陆军少',
+    '空军多|空军少',
+    '船多|船少',
+    '炮塔多|炮塔少',
+]
+GO = [
+    '多回家防守|少回家',
+    '多守自己的矿|少守矿',
+    '多打对方的矿|少打矿',
+    '多拆对方老家|少碰对方老家',
+    '多抓工程兵|少抓工程兵',
+    '多找对方主力打|避开对方主力',
+]
+GO += [
+    '先会合再出击|各打各的',
+    '多按兵不动|一直在动',
+    '边走边打|只赶路不恋战',
+    '离对方家远一点|压到对方家附近',
+    '不往对方家深处走|打到对方家门口',
+]
+GO += ['多走侧面|走正面', '分更多路|集中几路', '抱成大队|小队出击']
+
+
 def habits(M, d):
     """打法 → 行为：每个数让她多做什么、少做什么（同一张图、同一方的平均是 0，每局的波动是 1）"""
     R = [q for q in factory.rows(d + '/对局.jsonl')]
@@ -36,8 +72,10 @@ def habits(M, d):
             v[i] -= v[i].mean() if i.any() else 0
         v /= v[ok].std() + 1e-9
         B[:, k] = np.linalg.solve(Z[ok].T @ Z[ok] + 100 * np.eye(M.dim), Z[ok].T @ v[ok])
-    names = [f'{t // 60} 分钟时{whims.NAMES[c]}' for t in whims.LOOK for c in range(n // 3)]
-    names += [f'{t}{g}' for t in ('开局', '中期', '后期') for g in whims.GO] + ['第一次过半场的时间']
+    names = [f'第 {t // 60} 分钟{SAY[c]}' for t in whims.LOOK for c in range(n // 3)]
+    names = [q.replace('|', f'|第 {t // 60} 分钟') for q, t in zip(names, np.repeat(whims.LOOK, n // 3))]
+    names += [f'{t}{g}'.replace('|', f'|{t}') for t in ('开局', '中期', '后期') for g in GO]
+    names += ['晚一点才出门|早早出门']
     return names, B
 
 

@@ -170,7 +170,7 @@ final class Eye {
         });
         StringBuilder r = new StringBuilder();
         for (int k = 0; k < Math.min(3, o.size()); k++)
-            r.append(k > 0 ? "，" : "").append(habits[o.get(k)]).append(v[o.get(k)] > 0 ? "比平常多" : "比平常少");
+            r.append(k > 0 ? "，" : "").append(habits[o.get(k)].split("\\|")[v[o.get(k)] > 0 ? 0 : 1]);
         return r.toString();
     }
 }
