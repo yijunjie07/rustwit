@@ -24,8 +24,9 @@ GENES = [('wing', 2400, 0.8), ('wingRisk', 0.45, 0.6)]
 # 第二张地图再加：攒钱的耐心、能看多远的大件、分几路小队、船攒多少才出门
 MORE_GENES = [('wing', 2400, 1.0), ('wingRisk', 0.45, 0.7), ('patience', 12, 1.0), ('reach', 120, 0.7)]
 MORE_GENES += [('squads', 5, 0.7), ('fleet', 2600, 0.8)]
+YES = ['flank', 'forward']  # 第三张地图再加：能不能绕左右翼、从离敌人最近的工厂出兵；只有要和不要
 SPLIT = ['splitSlow', 'splitFast', 'splitHover']  # 慢的、快的、悬浮的小队，各有几成听第二套性子
-FACTS, FACT = 5, 2.5  # 只有性子看得见的五样事实（General.MORE）；它们的波动大约 0.4，乘 2.5 就和别的特征一样有分量
+FACT = 2.5  # 只有性子看得见的事实（General.MORE；第二张地图 5 样，第三张加“绕哪边、绕不绕”是 7 样）；它们的波动大约 0.4，乘 2.5 就和别的特征一样有分量
 
 
 def games(src):
@@ -85,21 +86,34 @@ def widen(out, old, src, n=12):
     X = np.load(src + '/性子.npz')['W'].astype(float) / q['sd']
     U, s = ways(G, X[:, 123:], np.array([g['go'] for g in G], float))
     os.makedirs(out, exist_ok=True)
-    np.savez(out + '/轴.npz', **{k: q[k] for k in q.files}, role=U[:, :n])
+    wide = [(g, b, 1.6 if g == 'patience' else s_) for g, b, s_ in MORE_GENES]  # 攒钱的耐心最多试到一分钟左右
+    step = dict(gene=[g[0] for g in wide], base=[g[1] for g in wide], step=[g[2] for g in wide])
+    np.savez(
+        out + '/轴.npz',
+        **{k: q[k] for k in q.files if k not in ('role', 'facts', 'yes')},
+        role=U[:, :n],
+        facts=7,
+        yes=YES,
+        **step,
+    )
     print(f'分工的轴 {n} 条，占走法变化的 {100 * (s[:n] ** 2).sum() / (s**2).sum():.0f}%；一共 {Map(out).dim} 个数')
 
 
 class Map:
     """打法（一个点 z）↔ 游戏里的性子。z 依次是：
-    主轴 | 分工（第二套性子和第一套差在哪）| 第一套看新事实 | 第二套看新事实 | 各种小队分出几成 | 手写的数字
-    旧地图只有主轴和手写的数字"""
+    主轴 | 分工（第二套性子和第一套差在哪）| 第一套看新事实 | 第二套看新事实 | 各种小队分出几成 | 手写的数字 | 要不要
+    第一张地图只有主轴和手写的数字，第二张没有最后一项"""
 
     def __init__(s, out):
         q = np.load(out + '/轴.npz')
         s.Q, s.sd, s.role = q['axes'], q['sd'], q['role'] if 'role' in q.files else None
         s.n, s.genes_ = s.Q.shape[1], MORE_GENES if s.role is not None else GENES
-        more = [] if s.role is None else [s.role.shape[1], FACTS, FACTS, len(SPLIT)]
-        s.at = np.cumsum([0, s.n, *more, len(s.genes_)])
+        if 'gene' in q.files:
+            s.genes_ = [(str(g), float(b), float(t)) for g, b, t in zip(q['gene'], q['base'], q['step'])]
+        s.facts, s.yes = int(q['facts']) if 'facts' in q.files else 5, [str(v) for v in q['yes']] if 'yes' in q.files else []
+        more = [] if s.role is None else [s.role.shape[1], s.facts, s.facts, len(SPLIT)]
+        s.at = np.cumsum([0, s.n, *more, len(s.genes_), *([len(s.yes)] if s.yes else [])])
+        s.where = len(more) + 1  # 手写的数字是第几段
         s.dim = int(s.at[-1])
 
     def part(s, z, k):
@@ -110,8 +124,9 @@ class Map:
         return np.round((s.Q @ s.part(z, 0)) * s.sd, 2)
 
     def genes(s, z):
-        r = [f'{g}={base * 2 ** (step * v):.4g}' for (g, base, step), v in zip(s.genes_, s.part(z, -1))]
-        return ','.join(r + ([f'{g}={v:.2f}' for g, v in zip(SPLIT, s.part(z, 4))] if s.role is not None else []))
+        r = [f'{g}={base * 2 ** (step * v):.4g}' for (g, base, step), v in zip(s.genes_, s.part(z, s.where))]
+        r += [f'{g}={v:.2f}' for g, v in zip(SPLIT, s.part(z, 4))] if s.role is not None else []
+        return ','.join(r + ([f'{g}={v:.0f}' for g, v in zip(s.yes, s.part(z, s.where + 1))] if s.yes else []))
 
     def back(s, w):
         """性子 → 最近的点（其余都当作没改）"""
@@ -150,6 +165,8 @@ def draw(r, M, far):
         ball(M.at[1], M.at[2], 0.8 * far)
         z[M.at[2] : M.at[4]] *= 2
         z[M.at[4] : M.at[5]] = r.uniform(0, 0.8, len(SPLIT)) * (r.random() < 0.75)  # 四分之一的局不分工
+    if M.yes:
+        z[M.at[-2] :] = r.random(len(M.yes)) < 0.5
     return np.round(z, 2)
 
 

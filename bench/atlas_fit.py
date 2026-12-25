@@ -16,18 +16,18 @@ def effect(M, Z):
     Z = np.atleast_2d(np.asarray(Z, float))
     if M.role is None:
         return Z / np.r_[np.full(M.n, 3.3), np.ones(len(M.genes_))]
-    p = [Z[:, M.at[k] : M.at[k + 1]] for k in range(6)]
+    p = [Z[:, M.at[k] : M.at[k + 1]] for k in range(len(M.at) - 1)]
     share = p[4].mean(1, keepdims=True)
-    return np.hstack([p[0] / 3.3, p[1] * share / 1.5, p[2] / 2, p[3] * share / 0.8, p[4] / 0.27, p[5]])
+    return np.hstack([p[0] / 3.3, p[1] * share / 1.5, p[2] / 2, p[3] * share / 0.8, p[4] / 0.27, p[5], *[2 * q for q in p[6:]]])
 
 
 def names(M):
     r = [f'轴{k + 1}' for k in range(M.n)]
     if M.role is not None:
-        f = ['左右翼', '同一侧', '离敌军主力', '敌军被缠住', '缠住时离战场']
+        f = ['左右翼', '同一侧', '离敌军主力', '敌军被缠住', '缠住时离战场', '绕哪边', '绕路'][: M.facts]
         r += [f'分工{k + 1}' for k in range(M.role.shape[1])] + [f + '（甲）' for f in f] + [f + '（乙）' for f in f]
         r += ['慢队分工', '快队分工', '悬浮队分工']
-    return r + [g[0] for g in M.genes_]
+    return r + [g[0] for g in M.genes_] + M.yes
 
 
 def load(outs, src=None):
@@ -40,10 +40,12 @@ def load(outs, src=None):
         if old.dim == M.dim:
             return z
         r = np.zeros(M.dim)
-        r[: M.n] = z[: old.n]
-        for (g, _, step), v in zip(old.genes_, z[old.n :]):
+        for k in range(old.where):  # 前面几段一一对应；新事实多出来的几样当作没有
+            n = old.at[k + 1] - old.at[k]
+            r[M.at[k] : M.at[k] + n] = z[old.at[k] : old.at[k + 1]]
+        for (g, _, step), v in zip(old.genes_, old.part(z, old.where)):
             k = [q[0] for q in M.genes_].index(g)
-            r[M.at[-2] + k] = v * step / M.genes_[k][2]
+            r[M.at[M.where] + k] = v * step / M.genes_[k][2]
         return r
 
     for out in outs:
@@ -205,7 +207,9 @@ class Chart:
                 z[M.at[1] : M.at[2]] *= min(1, 0.8 * far / (np.linalg.norm(z[M.at[1] : M.at[2]]) + 1e-9))
                 z[M.at[2] : M.at[4]] = np.clip(z[M.at[2] : M.at[4]], -4, 4)
                 z[M.at[4] : M.at[5]] = np.clip(z[M.at[4] : M.at[5]], 0, 0.8)
-            z[M.at[-2] :] = np.clip(z[M.at[-2] :], -1.5, 1.5)
+            z[M.at[M.where] : M.at[M.where + 1]] = np.clip(z[M.at[M.where] : M.at[M.where + 1]], -1.5, 1.5)
+            if M.yes:
+                z[M.at[-2] :] = np.clip(z[M.at[-2] :], 0, 1)
             return z
 
         E = np.eye(M.dim) * 1e-2
@@ -214,6 +218,8 @@ class Chart:
             for i in range(steps):
                 g = (s.worth(z + E, k, seat) - s.worth(z - E, k, seat)) / 2e-2 * size
                 z = inside(z + g / (np.linalg.norm(g) + 1e-9) * size * 1.2 * (1 - i / steps))
+            if M.yes:
+                z[M.at[-2] :] = z[M.at[-2] :] > 0.5
             v = s.worth(z, k, seat)[0]
             if v > top[0]:
                 top = v, z.copy()

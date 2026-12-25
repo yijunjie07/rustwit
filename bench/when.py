@@ -164,7 +164,7 @@ def main():
                 for i in k
             )
         )
-        save.update(mid=w, mid_mu=mu, mid_sd=sd)
+        save.update(mid=w, mid_mu=mu, mid_sd=sd, e2=(E**2).mean(0))
     # 开局选：处境 = 图和座位；从头到尾一种打法的局最干净
     first = [q for q in D if q[3] == 0]
     for name, d in (('从头到尾一种打法', [q for q in first if q[8]]), ('开局选、中途会换', [q for q in first if not q[8]])):
