@@ -56,10 +56,14 @@ public final class Arena {
         t0.z = Integer.valueOf(d0);
         t0.r = 0;
         t0.o = old != null ? old.o : 4000.0d;
-        am[] us = am.bE.a();
-        for (int i = 0; i < am.bE.size(); i++)
-            if (us[i] != null && (us[i].bX == old || (us[i].bX != null && us[i].bX.k == 0))) us[i].bX = t0;
         n t1 = n.k(1);
+        String spots = System.getProperty("rwbrain.spots", "");
+        if (spots.isEmpty()) {
+            am[] us = am.bE.a();
+            for (int i = 0; i < am.bE.size(); i++)
+                if (us[i] != null && (us[i].bX == old || (us[i].bX != null && us[i].bX.k == 0))) us[i].bX = t0;
+        } else
+            settle(spots.split(","), t0, t1);
         if (t1 instanceof com.corrodinggames.rts.game.a.a) {
             ((com.corrodinggames.rts.game.a.a) t1).z = Integer.valueOf(d1);
             t1.r = 1;
@@ -77,6 +81,26 @@ public final class Arena {
         return engine;
     }
 
+    /** -Drwbrain.spots=i,j: any two start positions of any map; whoever else would have played there is gone. */
+    private static void settle(String[] spots, n t0, n t1) {
+        int p = Integer.parseInt(spots[0]), q = Integer.parseInt(spots[1]);
+        java.util.List<am> all = new java.util.ArrayList<am>();
+        for (int i = 0; i < am.bE.size(); i++)
+            if (am.bE.a()[i] != null) all.add(am.bE.a()[i]);
+        for (am u : all) {
+            if (u.bX == null || u.bX.k < 0) continue;
+            int k = u.bX.k;
+            if (k == p)
+                u.b(t0);
+            else if (k == q)
+                u.b(t1);
+            else {
+                u.ci();
+                u.bV = true;
+                u.cu = 0;
+            }
+        }
+    }
     public static void main(String[] args) throws Exception {
         long seed = Long.parseLong(args[1]);
         int maxTicks = Integer.parseInt(args[4]) * 3600;
@@ -186,7 +210,7 @@ public final class Arena {
     }
 
     /** The map itself, one letter for 40 x 40: land, water, or neither. */
-    private static void ground() {
+    static void ground() {
         com.corrodinggames.rts.game.b.b m = l.B().bL;
         com.corrodinggames.rts.game.units.ao land = com.corrodinggames.rts.game.units.ao.valueOf("LAND"),
                                              water = com.corrodinggames.rts.game.units.ao.valueOf("WATER");
