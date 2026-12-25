@@ -5,8 +5,7 @@ use std::{path::PathBuf, process::Command, sync::Mutex};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-// 还没有公开仓库：填上 https://api.github.com/repos/<用户>/<仓库>/releases/latest 就会查更新
-const RELEASES: Option<&str> = option_env!("RW_RELEASES");
+const RELEASES: &str = "https://api.github.com/repos/yijunjie07/rustwit/releases/latest";
 
 /// 自动测试用：不显示窗口，界面连上后台就退出
 fn smoke() -> bool { std::env::var_os("RW_APP_SMOKE").is_some() }
@@ -59,7 +58,7 @@ fn pack(app: AppHandle, ids: Vec<String>, name: String) -> Res<()> {
     let _ = if cfg!(target_os = "macos") { Command::new("open").arg("-R").arg(&to).spawn() } else if cfg!(windows) { reveal(&to) } else { Command::new("xdg-open").arg(&dir).spawn() }; Ok(())
 }
 #[tauri::command(async)]
-fn update() -> Option<rw::Release> { rw::update(RELEASES?, env!("CARGO_PKG_VERSION")) }
+fn update() -> Option<rw::Release> { rw::update(RELEASES, env!("CARGO_PKG_VERSION")) }
 #[tauri::command]
 fn open_update(url: String) { // 只开 GitHub 的发布页
     if !url.starts_with("https://github.com/") { return }
