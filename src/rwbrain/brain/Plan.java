@@ -25,6 +25,7 @@ final class Plan {
     private final List<Way> ways = new ArrayList<Way>();
     private final float[] mean = new float[S], spread = new float[S];
     private final String[] facts = new String[S];
+    private final Eye eye;
     private final float heat, margin;
     private final int every, from;
     final int[] cuts = {240 * 60, 600 * 60};
@@ -39,7 +40,16 @@ final class Plan {
         this.b = b;
         try {
             DataInputStream i = new DataInputStream(new BufferedInputStream(new FileInputStream(file), 1 << 16));
-            if (i.readInt() != 0x57415953) throw new IOException("not a book of ways");
+            int kind = i.readInt();
+            if (kind == Eye.MAGIC) { // no book of ways, but an eye for openings
+                eye = new Eye(i);
+                i.close();
+                heat = margin = 0;
+                every = from = 0;
+                return;
+            }
+            eye = null;
+            if (kind != 0x57415953) throw new IOException("not a book of ways");
             int n = i.readInt();
             heat = i.readFloat();
             margin = i.readFloat();
@@ -90,6 +100,10 @@ final class Plan {
     }
     void step(int tick) {
         if (tick < next || b.eyes.home == null) return;
+        if (eye != null) {
+            if (now == null && b.enemyKnown) look(tick);
+            return;
+        }
         if (now == null) {
             String map = new File(String.valueOf(com.corrodinggames.rts.gameFramework.l.B().dl)).getName() + "|" + b.me.k;
             double[] q = new double[ways.size()];
@@ -120,6 +134,21 @@ final class Plan {
         for (int j = 1; j < S; j++)
             if ((w.when[j] - now.when[j]) * s[j] > (w.when[top] - now.when[top]) * s[top]) top = j;
         take(w, tick, facts[top] + (s[top] > 0 ? "比平常多" : "比平常少"));
+    }
+    /** Reads the opening off the map and plays accordingly for the whole game. */
+    private void look(int tick) {
+        y h = b.eyes.home;
+        Opening o = new Opening(b.me, h.eo, h.ep, b.enemyX, b.enemyY, b.macro.pools);
+        double[] z = eye.look(o.f);
+        now = new Way();
+        eye.way(z, now.buy, now.go, now.second, now.site);
+        for (float v : now.site[0]) now.picks |= v != 0;
+        now.genes = eye.numbers(z);
+        b.g.set(now.genes);
+        b.story.tell(tick, "看开局：" + o.words() + "。这局打算：" + eye.words(z));
+        if (Boolean.getBoolean("rwbrain.sync"))
+            System.out.println("EYE " + b.me.k + " " + Arrays.toString(o.f).replace(" ", "") + " "
+                    + Arrays.toString(z).replace(" ", "") + " " + now.genes);
     }
     private void take(Way w, int tick, String why) {
         now = w;

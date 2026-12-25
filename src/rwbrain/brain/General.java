@@ -760,7 +760,7 @@ final class General {
     }
     /** What the net and the temper think of each choice, given its plain facts and those only a temper sees. */
     private double[] rate(float[] x, List<float[]> facts, List<float[]> more, float[][] field, int tick, int role) {
-        float[][] now = b.plan != null ? b.plan.go(role) : role == 1 ? other : urge;
+        float[][] now = b.plain() ? null : b.plan != null ? b.plan.go(role) : role == 1 ? other : urge;
         double[] q = mind == null ? new double[facts.size()] : mind.run(field, x, facts);
         for (int k = 0; k < q.length; k++) {
             q[k] /= b.g.calm > 0 ? b.g.calm : heat;

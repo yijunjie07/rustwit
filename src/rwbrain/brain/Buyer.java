@@ -428,7 +428,7 @@ final class Buyer {
                 }
             o.p = q / (b.g.heat > 0 ? b.g.heat : heat);
             if (mania.length() > 0 || b.coach != null) o.p += loves(o, tick);
-            float[][] way = b.plan != null ? b.plan.buy() : whim;
+            float[][] way = b.plain() ? null : b.plan != null ? b.plan.buy() : whim;
             if (way != null) {
                 float[] f = o.f;
                 if (way[0].length > A) {

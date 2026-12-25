@@ -79,6 +79,7 @@ public final class Brain {
 
     private Brain(a me) {
         this.me = me;
+        plain = span(System.getProperty("rwbrain.plain." + me.k, ""));
         Game.loose[me.k] = "vanilla".equals(System.getProperty("rwbrain.body." + me.k));
         g = Genes.of(me.k);
         raids = new Raids(this);
@@ -163,10 +164,37 @@ public final class Brain {
         airOnly = overWater && !hover;
     }
 
+    /**
+     * To find out what a plan was worth (bench/fork.py): -Drwbrain.plain.N=from:to, seconds during which she plays as she does
+     * without any plan. Never set in the game.
+     */
+    private final int[] plain;
+    private Genes planned;
+    private static int[] span(String s) {
+        if (s.isEmpty()) return null;
+        String[] p = s.split(":");
+        return new int[] {60 * Integer.parseInt(p[0]), 60 * Integer.parseInt(p[1])};
+    }
+    boolean plain() {
+        int t = Game.tick();
+        return plain != null && t >= plain[0] && t < plain[1];
+    }
+    private void plainly() {
+        if (plain == null) return;
+        if (plain() && planned == null) {
+            planned = new Genes();
+            planned.copy(g);
+            g.copy(new Genes());
+        } else if (!plain() && planned != null) {
+            g.copy(planned);
+            planned = null;
+        }
+    }
     private static final boolean[] OMNI = {Boolean.getBoolean("rwbrain.omni.0"), Boolean.getBoolean("rwbrain.omni.1")};
     private void step(int tick) {
         if (tick < next) return;
         next = tick + 10;
+        plainly();
         eyes.all = OMNI[me.k & 1];
         eyes.together = g.allies > .5f;
         eyes.count = g.allies > 1.5f;
