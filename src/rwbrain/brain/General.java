@@ -34,6 +34,7 @@ final class General {
         Squad squad;
         float[] f, more;
         double p;
+        String why = "";
         boolean same(Option o) {
             return o != null && o.fight == fight && o.type == type && o.squad == squad && o.side == side
                     && (squad != null || Game.d2(x, y, o.x, o.y) < 100 * 100);
@@ -614,6 +615,7 @@ final class General {
     void step(int tick) {
         if (b.eyes.home == null) return;
         meet(tick);
+        settle(tick);
         gather();
         if (answered(tick) && tick >= think && !squads.isEmpty()) {
             think = tick + (int) b.g.ask;
@@ -659,12 +661,14 @@ final class General {
             final float[][] w = field;
             final int t = tick;
             asking = who;
+            final boolean tellWhy = loud(s, tick);
             thinking = Buyer.POOL.submit(new java.util.concurrent.Callable<Option>() {
-                public Option call() { return choose(x1, l, w, t, who.role); }
+                public Option call() { return choose(x1, l, w, t, who.role, tellWhy); }
             });
             return;
         }
-        Option told = teach || !leads ? wanted(s, all) : null, own = leads ? choose(x, all, field, tick, s.role) : told;
+        Option told = teach || !leads ? wanted(s, all) : null,
+               own = leads ? choose(x, all, field, tick, s.role, loud(s, tick)) : told;
         spent += System.nanoTime() - t0;
         asked++;
         if (teach || !leads) {
@@ -734,10 +738,14 @@ final class General {
                 fronts++;
         StringBuilder t = new StringBuilder("派 " + s.us.size() + " 个兵（约 " + (int) s.power + "）");
         t.append(o.side < 0 ? "从左翼绕过去" : o.side > 0 ? "从右翼绕过去" : "去").append("打").append(to);
-        if (o.more != null && o.more[2] > .8f) t.append("，那里离对方主力很远");
-        if (o.more != null && o.more[3] > .4f) t.append("，趁对方主力正被别的小队缠住");
-        if (fronts > 1) t.append("；同时有 " + fronts + " 路");
-        b.story.tell(tick, t.toString());
+        if (fronts > 1) t.append("（同时有 " + fronts + " 路）");
+        b.story.tell(tick, t.append(o.why).toString());
+        if (sent == null) {
+            sent = new ArrayList<y>(s.us);
+            sentX = o.x;
+            sentY = o.y;
+            sentAt = tick;
+        }
     }
     /**
      * A temper for the whole game, as in Buyer. -Drwbrain.urge.N = 3 x C numbers, or 3 x (C + MORE). -Drwbrain.urge2.N: another
@@ -750,24 +758,32 @@ final class General {
         int parts = System.getProperty("rwbrain.cuts." + b.me.k, "240,600").split(",").length + 1;
         return Buyer.whim(s, Math.max(C, Math.min(C + MORE, s.split(",").length / parts)));
     }
-    private Option choose(float[] x, List<Option> all, float[][] field, int tick, int role) {
+    /** What the net and the temper think of each choice, given its plain facts and those only a temper sees. */
+    private double[] rate(float[] x, List<float[]> facts, List<float[]> more, float[][] field, int tick, int role) {
         float[][] now = b.plan != null ? b.plan.go(role) : role == 1 ? other : urge;
-        List<float[]> f = new ArrayList<float[]>();
-        for (Option o : all) f.add(o.f);
-        double[] q = mind == null ? new double[all.size()] : mind.run(field, x, f);
-        double top = -1e9, sum = 0;
+        double[] q = mind == null ? new double[facts.size()] : mind.run(field, x, facts);
         for (int k = 0; k < q.length; k++) {
             q[k] /= b.g.calm > 0 ? b.g.calm : heat;
             if (now != null) {
-                float[] f1 = all.get(k).f, f2 = all.get(k).more;
+                float[] f1 = facts.get(k);
                 if (now[0].length > C) {
                     f1 = Arrays.copyOf(f1, now[0].length);
-                    System.arraycopy(f2, 0, f1, C, now[0].length - C);
+                    System.arraycopy(more.get(k), 0, f1, C, now[0].length - C);
                 }
                 q[k] += Buyer.likes(now, b.plan != null ? b.plan.cuts : cuts, f1, tick);
             }
-            top = Math.max(top, q[k]);
         }
+        return q;
+    }
+    private Option choose(float[] x, List<Option> all, float[][] field, int tick, int role, boolean tellWhy) {
+        List<float[]> f = new ArrayList<float[]>(), m = new ArrayList<float[]>();
+        for (Option o : all) {
+            f.add(o.f);
+            m.add(o.more);
+        }
+        double[] q = rate(x, f, m, field, tick, role);
+        double top = -1e9, sum = 0;
+        for (double v : q) top = Math.max(top, v);
         for (int k = 0; k < q.length; k++) sum += all.get(k).p = Math.exp(q[k] - top);
         double r = Math.random() * sum;
         Option pick = all.get(all.size() - 1);
@@ -777,7 +793,102 @@ final class General {
                 break;
             }
         pick.p /= sum;
+        if (tellWhy) pick.why = reason(x, all, field, tick, role, q, pick);
         return pick;
+    }
+    /** Is this squad worth a word in the review, and is it time for one? */
+    private boolean loud(Squad s, int tick) {
+        return tick - spoke >= 60 * 10 && s.power >= Math.max(1000, b.eyes.armyPower * .15f);
+    }
+    private static final int[][] KINDS = {
+            {17, 18, 19, 20, 21}, {26}, {16, 35}, {22, 23}, {24, 25}, {C + 7, C + 8}, {C + 9, C + 10}};
+    /**
+     * The true reason for the review: which kind of facts, had they been as they are at her second choice, would have sent the
+     * squad there instead? Nothing when there is no such thing, or when it was only a whim.
+     */
+    private String reason(float[] x, List<Option> all, float[][] field, int tick, int role, double[] q, Option pick) {
+        int a = all.indexOf(pick), c = -1;
+        for (int k = 0; k < q.length; k++) {
+            Option o = all.get(k);
+            if (o.type == pick.type && o.squad == pick.squad && Game.d2(o.x, o.y, pick.x, pick.y) < 250 * 250) continue;
+            if (c < 0 || q[k] > q[c]) c = k;
+        }
+        if (c < 0 || q[a] <= q[c]) return "";
+        Option alt = all.get(c);
+        List<float[]> f = new ArrayList<float[]>(), m = new ArrayList<float[]>();
+        for (int[] kind : KINDS) {
+            float[] f1 = pick.f.clone(), m1 = pick.more == null ? null : pick.more.clone();
+            for (int k : kind)
+                if (k < C)
+                    f1[k] = alt.f[k];
+                else if (m1 != null)
+                    m1[k - C] = alt.more[k - C];
+            f.add(f1);
+            m.add(m1);
+        }
+        double[] r = rate(x, f, m, field, tick, role);
+        int best = -1;
+        for (int k = 0; k < r.length; k++)
+            if (r[k] < q[c] && (best < 0 || r[k] < r[best])) best = k;
+        if (best < 0) return "";
+        boolean less = alt.guard > pick.guard;
+        String t = best == 0 ? less ? pick.guard < 200 ? "那里没什么人守" : "那里只有约 " + (int) pick.guard + " 的守军"
+                                    : "那里有约 " + (int) pick.guard + " 的敌人要解决"
+                : best == 1  ? pick.worth > alt.worth ? "那里的东西更值钱（约 " + (int) pick.worth + "）" : ""
+                : best == 2  ? pick.f[16] < alt.f[16] ? "离得近" : ""
+                : best == 3  ? pick.f[22] + pick.f[23] > alt.f[22] + alt.f[23] ? "自己人也在那边" : "那边还没有自己人去"
+                : best == 4  ? pick.f[24] < alt.f[24] ? "路上更安全" : ""
+                : best == 5  ? pick.more[7] < alt.more[7] ? "别的小队顾不到那里" : "可以和别的小队一起打"
+                : pick.more[9] > alt.more[9] ? "离别的小队远，能让对方两头顾"
+                                             : "离别的小队近，好照应";
+        return t.isEmpty() ? "" : "，因为" + t + "；不然就" + where(alt);
+    }
+    private static String where(Option o) {
+        return o.type == THEIR_MINE  ? "去打对方的矿"
+                : o.type == BASE     ? "去打对方老家"
+                : o.type == FACTORY  ? "去打对方的工厂"
+                : o.type == BUILDER  ? "去打对方的工程兵"
+                : o.type == BUILDING ? "去打对方的建筑"
+                : o.type == TROOPS   ? "去打对方的部队"
+                : o.type == SQUAD    ? "先和别的小队会合"
+                : o.type == HOME     ? "回家"
+                : o.type == MINE     ? "去守自己的矿"
+                : o.type == POOL     ? "去占空矿"
+                                     : "原地不动";
+    }
+    /** What became of the order she last talked about. */
+    private List<y> sent;
+    private float sentX, sentY;
+    private int sentAt;
+    private void settle(int tick) {
+        if (sent == null || tick - sentAt < 60 * 60) return;
+        float took = 0, lost = 0, x = 0, y = 0;
+        int blocks = 0, foes = 0, ours = 0, left = 0;
+        for (y u : sent)
+            if (u.bV) {
+                ours++;
+                lost += Info.of(u).cost;
+            } else {
+                left++;
+                x += u.eo;
+                y += u.ep;
+            }
+        for (float[] g : b.eyes.fell)
+            if (g[3] >= sentAt
+                    && (Game.d2(g[0], g[1], sentX, sentY) < 450 * 450
+                            || left > 0 && Game.d2(g[0], g[1], x / left, y / left) < 450 * 450)) {
+                took += g[2];
+                if (g[4] > 0)
+                    blocks++;
+                else
+                    foes++;
+            }
+        sent = null;
+        if (took + lost < 1) return;
+        b.story.tell(tick,
+                "一分钟后：" + (blocks > 0 ? "拆了 " + blocks + " 座建筑" + (foes > 0 ? "、" : "") : "")
+                        + (foes > 0 ? "打掉 " + foes + " 个兵" : "") + (took > 0 ? "（约 " + (int) took + "）" : "没打掉什么")
+                        + (ours > 0 ? "，自己丢了 " + ours + " 个兵（约 " + (int) lost + "）" : "，自己没有损失"));
     }
     /** What the hand-written army wants most of this squad to do, as one of our options; null when it fits none. */
     private Option wanted(Squad s, List<Option> all) {

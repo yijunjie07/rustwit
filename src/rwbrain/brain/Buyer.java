@@ -110,6 +110,16 @@ final class Buyer {
             }
         }
     }
+    /** Since when the big things she could not pay for have been on her mind. Told only when she really gets one. */
+    private final Map<String, Integer> wanted = new HashMap<String, Integer>();
+    private void want(Option o, int tick) {
+        if (o.cost > cash(tick) + 1500 && !wanted.containsKey(o.key)) wanted.put(o.key, tick);
+    }
+    private void got(Option o, int tick) {
+        Integer t = wanted.remove(o.key);
+        if (t != null && tick - t > 60 * 15)
+            b.story.tell(tick, "攒了 " + (tick - t) / 60 + " 秒，买下" + o.key + "（" + o.cost + "）");
+    }
     private void count(String key) {
         Integer c = bought.get(key);
         bought.put(key, c == null ? 1 : c + 1);
@@ -259,8 +269,7 @@ final class Buyer {
                 }
                 goal = key;
                 goalAt = tick;
-                if (o.cost > cash(tick) + 1500 && !b.macro.goal.equals(key))
-                    b.story.tell(tick, "开始攒钱：" + key + "（" + o.cost + "）");
+                want(o, tick);
                 b.macro.goal = key;
             }
             if (o == null) {
@@ -272,8 +281,7 @@ final class Buyer {
                 goalRow = rows - 1;
                 goal = o.key;
                 goalAt = tick;
-                if (o.cost > cash(tick) + 1500 && !b.macro.goal.equals(o.key))
-                    b.story.tell(tick, "开始攒钱：" + o.key + "（" + o.cost + "）");
+                want(o, tick);
                 b.macro.goal = o.key;
             }
             if (o.cost > cash(tick) + early(o)) {
@@ -295,6 +303,7 @@ final class Buyer {
                 done(goalRow, o.key, tick);
             } else
                 ban.put(o.key, tick + (int) (60 * b.g.ban));
+            if (done) got(o, tick);
             goal = null;
             think = tick;
         }

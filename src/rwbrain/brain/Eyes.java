@@ -15,6 +15,7 @@ final class Eyes {
         float x, y, power;
         int tick;
         boolean visible;
+        private boolean fallen;
         private float[] near, far;
         private boolean looked;
     }
@@ -88,12 +89,18 @@ final class Eyes {
         for (Iterator<Seen> it = memory.values().iterator(); it.hasNext();) {
             Seen s = it.next();
             if (s.visible) continue;
+            if (!s.fallen && s.unit != null && s.unit.bV && tick - s.tick <= 60) { // it fell before our eyes
+                s.fallen = true;
+                fell.add(new float[] {s.x, s.y, s.info.cost, tick, s.info.building ? 1 : 0});
+            }
             if (all || Game.visible(me, s.x, s.y) && (s.info.building || tick - s.tick > 120)
                     || !s.info.building && tick - s.tick > 60 * 150)
                 it.remove();
         }
         losses(tick);
     }
+    /** What of theirs we saw go down in the last minutes: x, y, price, when, whether a building. */
+    final List<float[]> fell = new ArrayList<float[]>();
     /** Where buildings of ours stood until not long ago: x, y, price, when they fell. */
     private final Map<Long, float[]> stood = new LinkedHashMap<Long, float[]>();
     private final List<float[]> gone = new ArrayList<float[]>();
@@ -113,6 +120,7 @@ final class Eyes {
             if (!still) gone.add(p);
             i.remove();
         }
+        while (!fell.isEmpty() && tick - fell.get(0)[3] > 7200) fell.remove(0);
         while (!gone.isEmpty() && tick - gone.get(0)[3] > 7200) gone.remove(0);
     }
     float lostNear(float x, float y, float r, int tick) {
