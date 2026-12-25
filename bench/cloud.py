@@ -404,6 +404,7 @@ def run(cmd, d, build):
 
 GATE = threading.Semaphore(8)  # 同时准备或整理几局；两千个线程一起上会互相抢，准备要三分多钟，排队只要两秒
 MANY = [0]  # 这一批一共几局：到齐了一起交
+FIRST = [lambda cmd: False]  # 哪些局先打：打得久的放前面，最后就不会一大堆机器等几局
 
 
 TALK = say  # 进度只上屏幕，不写进过程.txt
@@ -461,7 +462,7 @@ def batch(B):
                 x = f'{n}={{F}}/{F[v]}'
             a.append(x.replace(d, '{D}').replace(build, '{B}'))
         J.append(('\n'.join(a) + '\n').encode())
-    order = sorted(range(len(B)), key=lambda k: sha(J[k]))  # 先后固定，断了才接得上
+    order = sorted(range(len(B)), key=lambda k: (not FIRST[0](B[k][1]), sha(J[k])))  # 先后固定，断了才接得上
     B, J = [B[k] for k in order], [(f'jobs/{i:05d}', J[k]) for i, k in enumerate(order)]
     text = b''.join(b for _, b in J)
     assert b'/Users' not in text and b'/tmp' not in text, '题单里混进了本机的路径'

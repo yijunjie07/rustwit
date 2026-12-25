@@ -157,71 +157,75 @@ def learn(a, M, B, say):
     for p in P:
         by[p[0]].append(p)
     names = sorted(by)
-    for r in range(a.rounds):
-        t0, model = time.time(), f'{a.out}/轮{r + 1}.npz'
-        done = {q['k'] for q in factory.rows(box) if q['r'] == r}
+    eyes = [Eye(M, eye.start, [], a.step)]  # 每学一轮，后面开的局就用新的
+    while os.path.exists(f'{a.out}/轮{len(eyes)}.npz'):
+        w = np.load(f'{a.out}/轮{len(eyes)}.npz')
+        eyes.append(Eye(M, eye.start, [*eyes[-1].steps, (w['G'], w['q'])], a.step))
+    R = factory.rows(box)
+    fin = [len(R)]
 
-        def one(k):
-            g = np.random.default_rng([a.first, r, k])
-            m, i, j = pick(g)
-            f, side, z, foe = F[m, i, j], int(g.integers(2)), [None, None], None
-            if foes and g.random() < a.share:
-                foe = foes[int(g.integers(len(foes)))]
-            for t in (0, 1):
-                if foe is None or t == side:
-                    z[t] = M.fix(np.round(eye(f[t]) + wander(g, M, a.far + (5 if r == 0 else 0)), 2))
-            opt = [f'-Drwbrain.spots={i},{j}']
-            if foe is None:
-                q = foster.play(
-                    atlas.job(M, m, a.first + 10000 * r + k, [[z[0]], [z[1]]])[:5]
-                    + (sum((M.options(t, [z[t]]) for t in (0, 1)), opt),)
-                )
-                if q['error']:
-                    return
-                q = dict(win={'win': 1.0, 'loss': 0.0}.get(q['result'], 0.5), rich=q['rich'], me=q['me'], go=q['go'])
-            else:
-                van, t = isinstance(panel.FOES[foe], int), side
-                mine = panel.seat(t, general.BRAIN, True, M.options(t, [z[t]]) + opt), M.genes(z[t])
-                q = panel.play(
-                    (
-                        m,
-                        a.first + 10000 * r + k,
-                        t,
-                        mine,
-                        ([], None) if van else panel.foe(foe, 1 - t, wild),
-                        panel.FOES[foe] if van else 0,
-                    )
-                )
-                if q.pop('error'):
-                    return
-                q['win'] = q['score'] if t == 0 else 1 - q['score']
-            q.update(r=r, k=k, at=[m, i, j], foe=foe, z=[None if v is None else v.tolist() for v in z])
-            with mu, open(box, 'a') as o:
+    def pick(g):
+        m, i, j, *_ = (v := by[names[int(g.integers(len(names)))]])[int(g.integers(len(v)))]
+        return m, i, j
+
+    def one(k):
+        r, g = len(eyes) - 1, np.random.default_rng([a.first, 77, k])
+        eye, seed = eyes[r], a.first + 100000 + k
+        m, i, j = pick(g)
+        f, side, z, foe = F[m, i, j], int(g.integers(2)), [None, None], None
+        if foes and g.random() < a.share:
+            foe = foes[int(g.integers(len(foes)))]
+        for t in (0, 1):
+            if foe is None or t == side:
+                z[t] = M.fix(np.round(eye(f[t]) + wander(g, M, a.far + (5 if r == 0 else 0)), 2))
+        opt = [f'-Drwbrain.spots={i},{j}']
+        if foe is None:
+            both = sum((M.options(t, [z[t]]) for t in (0, 1)), opt)
+            q = foster.play((*atlas.job(M, m, seed, [[z[0]], [z[1]]])[:5], both))
+            if q['error']:
+                return
+            q = dict(win={'win': 1.0, 'loss': 0.0}.get(q['result'], 0.5), rich=q['rich'], me=q['me'], go=q['go'])
+        else:
+            van, t = isinstance(panel.FOES[foe], int), side
+            mine = panel.seat(t, general.BRAIN, True, M.options(t, [z[t]]) + opt), M.genes(z[t])
+            them, level = (([], None), panel.FOES[foe]) if van else (panel.foe(foe, 1 - t, wild), 0)
+            q = panel.play((m, seed, t, mine, them, level))
+            if q.pop('error'):
+                return
+            q['win'] = q['score'] if t == 0 else 1 - q['score']
+        q.update(r=r, k=k, at=[m, i, j], foe=foe, z=[None if v is None else v.tolist() for v in z])
+        with mu:
+            with open(box, 'a') as o:
                 o.write(json.dumps(q, ensure_ascii=False) + '\n')
+            fin[0] += 1
 
-        def pick(g):
-            v = by[names[int(g.integers(len(names)))]]
-            m, i, j, me, foe = v[int(g.integers(len(v)))]
-            return m, i, j
+    def study():
+        """学一次：用到现在为止所有的局"""
+        t0, r = time.time(), len(eyes)
+        R = [dict(q, at=tuple(q['at']), y=soft(q)) for q in factory.rows(box)]
+        for v in range(r):
+            G = [q for q in R if q['r'] == v]
+            for name, hit in (('陆路通', 0), ('陆路不通', 1)):
+                V = [q for q in G if (F[q['at']][0][1] > 0) == hit]
+                w = np.array([q['score'] for q in V if q['foe']])
+                if len(w) > 9:
+                    say(
+                        f'学了 {v} 轮的她 {name}：{len(V)} 局，打满时间的 {100 * np.mean([q["win"] == 0.5 for q in V]):.0f}%；'
+                        f'边试边打，对考官 {len(w)} 局得 {100 * w.mean():.0f}% ±{196 * w.std() / len(w) ** 0.5:.0f}'
+                    )
+        W, q = fit(M, past + R, F, say)
+        np.savez(f'{a.out}/轮{r}.npz', G=W, q=q)
+        eyes.append(Eye(M, eye.start, [*eyes[-1].steps, (W, q)], a.step))
+        say(f'—— 第 {r} 轮学完：{len(R)} 局，{time.time() - t0:.0f} 秒')
 
-        todo = [k for k in range(a.games) if k not in done]
-        for k in range(0, len(todo), 1800):
-            general.many(todo[k : k + 1800], a.jobs, one)
-        R = [dict(q, at=tuple(q['at']), y=soft(q)) for q in factory.rows(box) if q['r'] <= r]
-        G = [q for q in R if q['r'] == r]
-        for name, hit in (('陆路通', lambda q: F[q['at']][0][1] == 0), ('陆路不通', lambda q: F[q['at']][0][1] > 0)):
-            V = [q for q in G if hit(q)]
-            v = np.array([q['score'] for q in V if q['foe']])
-            say(
-                f'第 {r + 1} 轮 {name}：{len(V)} 局，打满时间的 {100 * np.mean([q["win"] == 0.5 for q in V]):.0f}%；对考官 {len(v)} 局得 {100 * v.mean():.0f}% ±{196 * v.std() / len(v) ** 0.5:.0f}'
-            )
-        if not os.path.exists(model):
-            W, q = fit(M, past + R, F, say)
-            np.savez(model, G=W, q=q)
-        w = np.load(model)
-        eye.steps.append((w['G'], w['q']))
-        say(f'  {time.time() - t0:.0f} 秒')
-    return eye
+    slow = {p[0] for p in P if not p[3]['land'] or p[3]['size'] > 1.5}
+    cloud.FIRST[0] = lambda cmd: any(x.startswith('maps/skirmish/') and x[14:] in slow for x in cmd)
+    while len(eyes) <= a.rounds:
+        need = len(eyes) * a.games - fin[0]
+        if need > 0.15 * a.games:  # 每轮总有几局太长回不来，差一点就不补了
+            k0 = 1 + max((q['k'] for q in factory.rows(box)), default=-1)
+            general.many(range(k0, k0 + need), a.jobs, one)
+        study()
 
 
 def load(d, M, B, start, step, upto=99):
@@ -305,7 +309,7 @@ def main():
     p.add_argument('--foes', default='')
     p.add_argument('--share', type=float, default=0.4)
     p.add_argument('--rounds', type=int, default=5)
-    p.add_argument('--games', type=int, default=1200)
+    p.add_argument('--games', type=int, default=1200, help='每打完多少局学一次')
     p.add_argument('--far', type=float, default=13)
     p.add_argument('--step', type=float, default=5)
     p.add_argument('--who', default='')

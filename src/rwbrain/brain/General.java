@@ -392,6 +392,22 @@ final class General {
         for (Squad o : pals.values()) add(r, s, SQUAD, o.x, o.y, 0, 0, true, o, true);
         add(r, s, BASE, b.enemyX, b.enemyY, 0, 0, Game.visible(b.me, b.enemyX, b.enemyY), null, true);
         around(r, s, BASE, b.enemyX, b.enemyY, 0, 0, Game.visible(b.me, b.enemyX, b.enemyY));
+        boolean aid = b.g.aid > .5f && e.together;
+        if (aid) {
+            for (float[] p : b.bases)
+                if (p[0] != b.enemyX || p[1] != b.enemyY)
+                    add(r, s, BASE, p[0], p[1], 0, 0, Game.visible(b.me, p[0], p[1]), null, true);
+            for (am u : e.friendly) {
+                if (!Info.of(u).name.equals("commandCenter")) continue;
+                float far = Math.max(1, Game.dist(u.eo, u.ep, b.enemyX, b.enemyY)), px = u.eo + (b.enemyX - u.eo) / far * 200,
+                      py = u.ep + (b.enemyY - u.ep) / far * 200;
+                if (!Game.reach(b.me, s.x, s.y, px, py, s.lead.h())) {
+                    px = u.eo;
+                    py = u.ep + 120;
+                }
+                add(r, s, HOME, px, py, 0, 0, true, null, true);
+            }
+        }
         // what we remember of theirs, one place for things standing together
         Map<String, List<Eyes.Seen>> near = new LinkedHashMap<String, List<Eyes.Seen>>();
         for (Eyes.Seen q : e.memory.values()) {
@@ -438,6 +454,8 @@ final class General {
             boolean taken = false, ours = false;
             for (float[] q : theirs) taken |= Game.d2(p[0], p[1], q[0], q[1]) < 60 * 60;
             for (y m : e.extractors) ours |= Game.d2(p[0], p[1], m.eo, m.ep) < 60 * 60;
+            if (aid)
+                for (am m : e.friendly) ours |= Info.of(m).extractor && Game.d2(p[0], p[1], m.eo, m.ep) < 60 * 60;
             if (!taken) add(r, s, ours ? MINE : POOL, p[0], p[1], 0, 0, Game.visible(b.me, p[0], p[1]), null, true);
         }
         return r;

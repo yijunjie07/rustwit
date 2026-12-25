@@ -103,7 +103,8 @@ public final class Brain {
         foe();
     }
 
-    private final List<float[]> bases = new ArrayList<float[]>();
+    /** Start positions of all enemies where something may still be standing. */
+    final List<float[]> bases = new ArrayList<float[]>();
     /**
      * The enemy we are working on: the nearest start position, until we have seen with our own eyes that nothing is left there.
      */

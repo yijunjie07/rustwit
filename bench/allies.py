@@ -80,7 +80,7 @@ def main():
     p.add_argument('--maps', default='')
     p.add_argument('--extra', default='', help='两边的她都加的数字，例如 wing=1000')
     p.add_argument('--way', help='改成比打法：地图目录,打法册.npz,名字；一边用它，另一边是原来的她，两边都不配合队友')
-    p.add_argument('--how', type=int, default=3, help='1 只看得见、不抢矿；2 打仗时也算上队友；3 还可以去会合')
+    p.add_argument('--how', default='3', help='allies 的几级，后面可以再加别的数字，例如 2,aid=1')
     p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--cloud', type=float, default=0)
     a = p.parse_args()
