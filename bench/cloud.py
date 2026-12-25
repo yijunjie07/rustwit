@@ -1,7 +1,7 @@
 """超算互联网（SCNet）帮忙打局：昆山从头打，西南从尾打，碰头就停；每打完一局就传回来。
 用法：在脚本里 cloud.start(上限核时)，之后 arena.play 的对局都送到超算上。密钥只从 AK_SK_*.xlsx 里读，不存、不显示。"""
 
-import atexit, glob, gzip, hashlib, hmac, io, json, os, re, signal, subprocess, sys, tarfile, threading, time, zipfile, zlib
+import atexit, glob, gzip, hashlib, hmac, io, json, os, re, signal, subprocess, sys, tarfile, threading, time, zipfile
 import http.client, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -10,8 +10,8 @@ import crew
 P = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 JRE = P + '/crew/jre-linux.tar.gz'
 JRE_SUM = '9e15835ca3451a0089aac2c3667c009bc2743b9cb15030a14c6f5ec05f8d5aaf'
-CORES, TOGETHER = 8, 6  # 每个作业几个核、同时打几局
-PLACES = [('昆山', 'kshdtest01', 16, 'up'), ('西南', 'cdhctest', 20, 'down')]  # 区域、队列、最多几个作业、从哪头打
+# 区域、队列、每个作业几个核（小的先交，容易排上；有几个核就同时打几局）、从哪头打。上限：昆山 128 核，西南 320 核，每边 20 个作业
+PLACES = [('昆山', 'kshdtest01', [8] * 16, 'up'), ('西南', 'cdhctest', [8] * 10 + [16] * 10, 'down')]
 SKIP = ['2*-team*', '*.sight.csv']  # 不用传回来的记录
 WEB = 'https://www.scnet.cn/ac/openapi/v2/center'
 
@@ -30,10 +30,10 @@ export R=$1 O=$3 K=$1/claim-$4 H=$(dirname "$1") W=$(mktemp -d /tmp/rw.XXXXXX); 
 mkdir $W/jre $W/f; tar xzmf $H/jre.tgz -C $W/jre --strip-components=1; . $R/need.sh
 tar xzmf $H/$GAME -C $W; tar xzmf $H/$BUILD -C $W; tar xzmf $R/jobs.tgz -C $W; for x in $FILES; do cp $H/f-$x $W/f/$x; done
 export N=$(ls $W/jobs | wc -l)
-next() { # 领下一局：领过的总是连着的；以前打完的跳过
+next() { # 领下一局：领过的总是连着的；以前打完的、别的区域打完的都跳过
   local i k=$(ls $K | wc -l)
   while [ $k -lt $N ]; do
-    if mkdir $K/$k 2>/dev/null; then [ $O = up ] && i=$k || i=$((N-1-k)); i=$(printf %05d $i); [ -e $R/done/$i.tgz ] || { echo $i; return 0; }; fi; k=$((k+1))
+    if mkdir $K/$k 2>/dev/null; then [ $O = up ] && i=$k || i=$((N-1-k)); i=$(printf %05d $i); [ -e $R/done/$i.tgz ] || grep -qs $i $R/skip || { echo $i; return 0; }; fi; k=$((k+1))
   done; return 1
 }
 loop() {
@@ -132,8 +132,8 @@ class Place:
             z = web('GET', f'{s.disk}list?limit=500&start={k}&order=asc&orderBy=name&path={s.q(d)}', s.h)
             if not good(z):
                 return r
-            L = z['data'].get('fileList') or []
-            r += [(x['name'], int(x['size'])) for x in L]
+            L = (z.get('data') or {}).get('fileList') or []
+            r += [(x['name'], int(x.get('size') or 0)) for x in L if x.get('name')]  # 偶尔有一条是空的
             k += len(L)
             if len(L) < 500:
                 return r
@@ -169,14 +169,14 @@ class Place:
         return float(r['data']) / 3600 if good(r) else None
 
     def submit(s, R, n, turn):
-        for _ in range(n):
+        for cores in s.most[:n]:
             job = dict(
-                GAP_CMD_FILE=f'bash {R}/work.sh {R} {TOGETHER} {s.way} {turn}',
+                GAP_CMD_FILE=f'bash {R}/work.sh {R} {cores} {s.way} {turn}',
                 GAP_NNODE='1',
                 GAP_NODE_STRING='',
                 GAP_SUBMIT_TYPE='cmd',
             )
-            job.update(GAP_JOB_NAME='rustwit', GAP_WORK_DIR=R, GAP_QUEUE=s.queue, GAP_NPROC=str(CORES), GAP_PPN='', GAP_NGPU='')
+            job.update(GAP_JOB_NAME='rustwit', GAP_WORK_DIR=R, GAP_QUEUE=s.queue, GAP_NPROC=str(cores), GAP_PPN='', GAP_NGPU='')
             job.update(GAP_NDCU='', GAP_WALL_TIME='00:30:00', GAP_EXCLUSIVE='', GAP_APPNAME='BASE', GAP_MULTI_SUB='')
             job.update(GAP_STD_OUT_FILE=R + '/out.%j', GAP_STD_ERR_FILE=R + '/err.%j', GAP_SCHEDULER_OPT_WEB='')
             r = web('POST', s.hpc + 'apptemplates/BASIC/BASE/job', s.h, {'strJobManagerID': s.boss, 'mapAppJobInfo': job})
@@ -189,6 +189,16 @@ class Place:
         with ThreadPoolExecutor(6) as ex:
             r = list(ex.map(lambda j: web('GET', s.hpc + 'jobs/' + j, s.h), s.jobs))
         return [(q.get('data') or {}).get('jobStatus') or '?' if good(q) else '?' for q in r]
+
+    def busy(s, R):
+        """看几个打完的作业：分到的核用满了没有"""
+        r = []
+        for n in [n for n, _ in s.ls(R) if n.startswith('out.')][:6]:
+            t = s.get(f'{R}/{n}').decode('utf8', 'replace')
+            k, w, c = re.search(r'cores is: (\d+)', t), re.search(r'用时 (\d+) 秒', t), re.findall(r'(\d+)m([\d.]+)s', t)
+            if k and w and int(w[1]) > 40:
+                r.append(f'{sum(int(a) * 60 + float(b) for a, b in c) / int(w[1]):.1f}/{k[1]}')
+        return '用了几个核 ' + ' '.join(r) if r else ''
 
     def cancel(s):
         """只取消自己交的作业"""
@@ -259,6 +269,7 @@ def dispatch():
                 say(f'!! 超算这一批出了问题：{x!r}'[:300])
                 for p in ALL:
                     p.cancel()
+            B = [q for q in B if not q[4].is_set()]
             if not B:
                 break
             say(f'  还有 {len(B)} 局没回来，补打')
@@ -323,7 +334,7 @@ def batch(B):
         old = [n for n, _ in p.ls(R + '/done') if n.endswith('.tgz')]
         if old:
             say(f'  {p.name}上次已经打完 {len(old)} 局')
-        p.submit(R, min(p.most, -(-(len(B) - len(old)) // 6)), turn)
+        p.submit(R, -(-(len(B) - len(old)) // 8), turn)
 
     left, seen, lock, by = set(range(len(B))), set(), threading.Lock(), {p.name: 0 for p in ALL}
 
@@ -335,7 +346,7 @@ def batch(B):
         try:
             t = tarfile.open(fileobj=io.BytesIO(b), mode='r:gz')
             M = [(m.name, t.extractfile(m).read()) for m in t.getmembers() if m.isfile()]
-        except (tarfile.TarError, EOFError, OSError, ValueError, zlib.error):
+        except Exception:
             seen.discard((p.name, n))  # 没下全，下次再来
             return
         with lock:
@@ -357,22 +368,35 @@ def batch(B):
             send(p)
         except RuntimeError as x:
             say(f'!! {p.name}：{x}')
-        look, idle = 0, 0
+        look, idle, told, mine = 0, 0, 0, []  # mine：这个区域自己打完的
         with ThreadPoolExecutor(8) as ex:
             while left and time.time() - t0 < 3 * 3600:
-                new = [n for n, _ in p.ls(f'{p.home}/{tag}/done') if n.endswith('.tgz') and (p.name, n) not in seen]
-                seen.update((p.name, n) for n in new)
-                list(ex.map(lambda n: fetch(p, n), new))
-                if time.time() - look > 60:
-                    look = time.time()
-                    s = p.states()
-                    idle = 0 if new or any(q in ('statR', 'statQ', 'statH', '?') for q in s) else idle + 1
-                    if idle > 1:
-                        break  # 作业都结束了，也没有新成绩
-                    TALK(
-                        f'    {time.time() - t0:.0f} 秒 {p.name}：在跑 {s.count("statR")} 排队 {s.count("statQ")}；取回 {by[p.name]}，还差 {len(left)}',
-                    )
-                time.sleep(4)
+                try:
+                    new = [n for n, _ in p.ls(f'{p.home}/{tag}/done') if n.endswith('.tgz') and (p.name, n) not in seen]
+                    seen.update((p.name, n) for n in new)
+                    mine += [int(n[:5]) for n in new]
+                    list(ex.map(lambda n: fetch(p, n), new))
+                    if time.time() - look > 60:
+                        look = time.time()
+                        s = p.states()
+                        idle = 0 if new or any(q in ('statR', 'statQ', 'statH', '?') for q in s) else idle + 1
+                        if idle > 1:
+                            break  # 作业都结束了，也没有新成绩
+                        TALK(
+                            f'    {time.time() - t0:.0f} 秒 {p.name}：在跑 {s.count("statR")} 排队 {s.count("statQ")}；取回 {by[p.name]}，还差 {len(left)}',
+                        )
+                    gone = sorted(set(range(len(B))) - left - set(mine))
+                    if len(gone) > told + 20 or gone and len(left) < 100 and len(gone) > told:
+                        told = len(gone)
+                        open(f'{box}/skip-{p.name}', 'w').write(''.join(f'{k:05d}\n' for k in gone))
+                        try:
+                            p.put(f'{box}/skip-{p.name}', f'{p.home}/{tag}', 'skip')
+                        except RuntimeError:
+                            pass
+                    time.sleep(4)
+                except Exception as x:
+                    say(f'  {p.name}取成绩出了点问题，接着取：{x!r}'[:200])
+                    time.sleep(5)
         p.cancel()
 
     try:
@@ -384,6 +408,10 @@ def batch(B):
     say(
         f'  超算 {len(B) - len(left)} 局 {time.time() - t0:.0f} 秒（{"，".join(f"{k} {v}" for k, v in by.items())}）；累计 {spent():.1f} 核时'
     )
+    for p in ALL:
+        busy = p.busy(f'{p.home}/{tag}')
+        if busy:
+            say(f'    {p.name}：{busy}')
     subprocess.run(['rm', '-rf', box])
     if not left:
         for p in ALL:

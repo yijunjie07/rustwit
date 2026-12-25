@@ -40,7 +40,20 @@ def orders(f):
     return r
 
 
-def play(j):
+def read(d, mine):
+    """一局的记录：双方家底、每次下令和当时的战场。mine：只留哪几边的令，压着放；None = 都留，原样放"""
+    X, R = [records.rows(f'{d}/log/team{t}.rows.csv') for t in (0, 1)], []
+    for t in (0, 1):
+        if mine and not mine[t]:
+            R.append(([], []))
+            continue
+        c = orders(f'{d}/log/team{t}.orders')
+        w = grand.fields(f'{d}/log/team{t}.grounds', len(c))
+        R.append(([(*q[:3], q[3].copy(), Tight(q[4])) for q in c], [Tight(q) for q in w]) if mine else (c, w))
+    return X, R
+
+
+def play(j, mine=None):
     """j：图、种子、每边 (买兵的大脑, 指挥, 随机度, 旋钮)、其他参数。指挥：'' 手写，'watch' 手写并记录，文件 = 她。
     随机度可以写成“买兵/指挥”；一边写成数字 = 原版 AI，数字是它的难度"""
     m, seed, sides, more = j
@@ -70,11 +83,7 @@ def play(j):
         if g['error']:
             print('!! 出错', m, seed, o[max(0, o.find('BRAIN ERROR')) :][:600], flush=True)
         g['pace'] = [l for l in o.split('\n') if l.startswith('GENERAL')]
-        R = []
-        g['rows'] = [records.rows(f'{d}/log/team{t}.rows.csv') for t in (0, 1)]
-        for t in (0, 1):
-            c = orders(f'{d}/log/team{t}.orders')
-            R.append((c, grand.fields(f'{d}/log/team{t}.grounds', len(c))))
+        g['rows'], R = read(d, mine)
         return g, R
     finally:
         shutil.rmtree(a.work, ignore_errors=True)
@@ -306,13 +315,8 @@ def learn(out, start, rounds, n, lr, curious, jobs, gate, seeds):
 
             def lean(j):
                 """只留她自己下的令，压着放"""
-                g, Q = play(j)
-                mine = [not isinstance(w, int) and w[1] == cur for w in j[2]]
+                g, Q = play(j, [not isinstance(w, int) and w[1] == cur for w in j[2]])
                 g['who'] = [w if isinstance(w, int) else os.path.basename(w[1]) for w in j[2]]
-                Q = [
-                    ([(*q[:3], q[3].copy(), Tight(q[4])) for q in c], [Tight(w) for w in f]) if y else ([], [])
-                    for (c, f), y in zip(Q, mine)
-                ]
                 return g, g.pop('rows'), Q, ''
 
             data = [q for q in many(J, jobs, lean) if not q[0]['error']]
