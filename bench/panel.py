@@ -13,6 +13,7 @@ import numpy as np
 import arena, atlas, cloud, general, records, whims
 
 LEAD = general.B + '指挥-模仿.mind'
+MINUTES = 25  # 一局最多打几分钟，到时间算平局
 RUSH = 'factoryAt=1,factory2At=3,firstWave=1200,waveStep=500,light=9,factoryUpgrade=4'
 # 考官：买兵的大脑（空 = 手写）、有没有学出来的指挥、手写的数字、性子；写成数字 = 原版 AI 的难度
 FOES = {
@@ -61,7 +62,7 @@ def foe(name, t, wild):
 
 def play(j):
     m, seed, t, (mine, genes), (theirs, other), level = j
-    a = argparse.Namespace(work=tempfile.mkdtemp(prefix='rwp-', dir='/tmp'), min=25, plan=genes, versus=other)
+    a = argparse.Namespace(work=tempfile.mkdtemp(prefix='rwp-', dir='/tmp'), min=MINUTES, plan=genes, versus=other)
     a.extra = lambda _: (
         ['-Drwbrain.rows=true', '-Drwbrain.early=4', f'-Drwbrain.guess={general.GUESS}', '-Drwbrain.hold=8'] + mine + theirs
     )
