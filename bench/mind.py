@@ -3,7 +3,7 @@
 对手：四成原版 AI，三成她自己，三成以前冻结的版本；一半的局要过海。留出的 10 张图、第七期和 340 改从不拿来练。
 性格数字（陆路用三代、要过海用小岛解）整局固定，不学；学的是网络本身。
 RW_BUILD=…/build bench/mind.py run 目录 --lib 开局库 --rounds 3 --games 2000 --cloud inf    断了用同一条命令接着练
-bench/mind.py learn 目录 --round 1 --lr 3e-4 --to 文件    只学一次，比较不同的步子
+bench/mind.py learn 目录 --round 1 --tries 3e-4:1:0,3e-4:1:1 --to 文件    只学一次，比较不同的学法
 目录里要先有 轴.npz、打法册.npz、脑0.mind 和 脑0.mind.pt"""
 
 import argparse, collections, gc, os, pickle, shutil, subprocess, sys, tempfile, time
@@ -14,7 +14,12 @@ import numpy as np
 
 import arena, atlas, cloud, factory, general, grand, panel, records, referee
 
-A, PART, HEAT = 41, (240, 600), 1.0  # 性子在第几秒换段；练习时买兵的随机度：要多试才学得到
+A, COST, PART, HEAT = (
+    41,
+    5,
+    (240, 600),
+    1.0,
+)  # COST：选项的第几样事实是“价钱 ÷ 手里的钱”；性子在第几秒换段；练习时买兵的随机度：要多试才学得到
 OLD = ['App 版', '二代', '三代', '小岛解']  # 陪练里的旧版本
 NAMES = ('三代', '小岛解')  # 陆路通的开局、不通的开局各用哪种性子
 
@@ -55,6 +60,7 @@ def play(j):
         f'-Drwbrain.guess={general.GUESS}',
         '-Drwbrain.hold=8',
     ]
+    x += [f'-Drwbrain.mind.{t}=fixed' for t in (0, 1)]  # 原版那一方也要记家底
     x += ['-Drwbrain.early=0', f'-Drwbrain.spots={spots[0]},{spots[1]}'] + [o for q in sides if q for o in q[0]]
     a.extra = lambda _: x
     try:
@@ -109,23 +115,72 @@ def fight(a, r):
     return general.many(J, a.jobs, play)
 
 
-def gains(data, ref, lam):
-    """每次选择之后局面变好多少：近的多算、远的少算，最后接上真实胜负"""
-    C, V, G = [], [], []
-    for n, ts, both, e in referee.games_of(data):
-        for t in (0, 1):
-            ch = [c for c in data[n][2][t] if c[2] > 0]
-            if not ch:
+def curves(data):
+    """每一局、每一边：每 30 秒的局势和最后的结果。原版那边没有记录的局，就只看她自己这一边。
+    返回 [(第几局, 哪边, 时间, 局势, 结果, 是不是两边都有)]"""
+    r = []
+    for n, (g, X, C, _) in enumerate(data):
+        e = end(g, None)
+        if min(map(len, X)) > 3:
+            T = [{int(x): i for i, x in enumerate(q[:, 0])} for q in X]
+            ts = np.array(sorted(set(T[0]) & set(T[1])))
+            b = [X[t][[T[t][x] for x in ts]] for t in (0, 1)]
+            r += [(n, t, ts, referee.books(b[t], b[1 - t]).astype('f4'), e[t], True) for t in (0, 1)]
+        else:
+            r += [(n, t, X[t][:, 0], X[t][:, referee.H :].astype('f4'), e[t], False) for t in (0, 1) if len(X[t]) > 3]
+    return r
+
+
+def judge(L, say):
+    """裁判：看局势估计最后得几分"""
+    X, Y = np.vstack([q[3] for q in L]), np.concatenate([np.full(len(q[2]), q[4]) for q in L]).astype('f4')
+    G, r = np.concatenate([np.full(len(q[2]), q[0]) for q in L]), np.random.default_rng(5)
+    net = referee.Net(X.shape[1], [48], 1)
+    net.mu, net.sd = X.mean(0), X.std(0) + 1e-3
+    u = np.unique(G)
+    val = np.isin(G, r.choice(u, max(1, len(u) // 6), replace=False))
+    tr, va, best, last = np.where(~val)[0], np.where(val)[0], (9, None), 0
+    for ep in range(25):
+        r.shuffle(tr)
+        for k in range(0, len(tr), 512):
+            i = tr[k : k + 512]
+            net.back((1 / (1 + np.exp(-net.go(X[i]))) - Y[i]) / len(i), 0.002)
+        z = net.go(X[va])
+        l = float(np.mean(np.log1p(np.exp(-np.abs(z))) + np.maximum(z, 0) - Y[va] * z))
+        if l < best[0] - 2e-4:
+            best, last = (l, net.copy()), ep
+        elif ep - last > 3:
+            break
+    y = Y[tr].mean()
+    base = -np.mean(Y[va] * np.log(y) + (1 - Y[va]) * np.log(1 - y))
+    say(f'  裁判（{"看两边" if L[0][5] else "只看自己"}，{len(u)} 局）：误差 {best[0]:.3f}，不看局势 {base:.3f}')
+    return best[1]
+
+
+def gains(data, lam, say):
+    """每次选择之后局面变好多少：近的多算、远的少算，最后接上真实胜负。裁判只评它没学过的那一半对局。
+    另外算一份假功劳：选择之前 3 分钟局面变了多少。这不可能是这次选择的功劳，拿它学也“变好”，就说明尺子有毛病"""
+    L, C, V, F, G = curves(data), [], [], [], []
+    half = np.random.default_rng(3).permutation(len(data)) % 2
+    for two in (True, False):
+        for h in (0, 1):
+            mine, other = [[q for q in L if q[5] == two and (half[q[0]] == h) == w] for w in (True, False)]
+            if not mine:
                 continue
-            v = np.r_[1 / (1 + np.exp(-ref.go(referee.books(both[t], both[1 - t]).astype(np.float32)))), e[t]]
-            d = np.diff(v)
-            x = np.zeros(len(d) + 1)
-            for k in reversed(range(len(d))):
-                x[k] = d[k] + lam * x[k + 1]
-            C += ch
-            V.append(np.interp([c[0] for c in ch], ts, x[:-1]))
-            G += [n] * len(ch)
-    return C, np.concatenate(V).astype('f4'), np.array(G)
+            ref = judge(other, say)
+            for n, t, ts, X, e, _ in mine:
+                ch = [c for c in data[n][2][t] if c[2] > 0]
+                if not ch:
+                    continue
+                v = 1 / (1 + np.exp(-ref.go(X)))
+                d, x, at = np.diff(np.r_[v, e]), np.zeros(len(v) + 1), np.array([c[0] for c in ch])
+                for k in reversed(range(len(d))):
+                    x[k] = d[k] + lam * x[k + 1]
+                C += ch
+                V.append(np.interp(at, ts, x[:-1]))
+                F.append(np.interp(at, ts, v) - np.interp(at - 180, ts, v))
+                G += [n] * len(ch)
+    return C, np.concatenate(V).astype('f4'), np.concatenate(F).astype('f4'), np.array(G)
 
 
 def tell(D, say):
@@ -153,24 +208,22 @@ def tensors(C, W, i, dev):
     return f(g / 32), f(np.array([len(q) for q in w])), f(s), f(c / 100), f(m)
 
 
-def learn(a, r, start, to, lr, say):
-    """学一遍，不回头；没练过的两成局上是不是也变好，才算学到了"""
+def learn(a, r, start, to, tries, say):
+    """学一遍，不回头；没练过的两成局上是不是也变好，才算学到了。tries：[(步子, 只和买得起的比, 用假功劳)]，存第一个"""
     import torch
 
     os.nice(8)
     dev, t0 = 'mps' if torch.backends.mps.is_available() else 'cpu', time.time()
-    referee.end, referee.say = end, say
     D, rr = pickle.load(open(f'{a.out}/局{r}.pkl', 'rb')), np.random.default_rng(r)
     data = [(g, X, [[(*c, w) for c, w in zip(C[t], W[t])] for t in (0, 1)], '') for g, X, C, W in D if not g['error']]
     del D
-    # 裁判只评它没学过的那一半对局，免得自己给自己打分
-    C, V, G = [], [], []
-    order = rr.permutation(len(data))
-    for h in (0, 1):
-        mine, other = [data[k] for k in order[h::2]], [data[k] for k in order[1 - h :: 2]]
-        c, v, g = gains(mine, referee.judge(other), a.lam)
-        C, V, G = C + c, V + [v], G + [2 * g + h]
-    V, G, n = np.concatenate(V), np.concatenate(G), len(data)
+    C, V, F, G = gains(data, a.lam, say)
+    kinds = [q[0]['tag'][0] for q in data]
+    used = collections.Counter(kinds[n] for n in np.unique(G))
+    say('  学到的局：' + '，'.join(f'{k} {n}/{kinds.count(k)}' for k, n in sorted(used.items())))
+    if set(used) != set(kinds):
+        say('!! 停下：有一种对手的局一局都没学到')
+        sys.exit(4)
     del data
     gc.collect()
     W = [c[6] for c in C]
@@ -181,78 +234,72 @@ def learn(a, r, start, to, lr, say):
     u = np.unique(G)
     test = np.isin(G, rr.choice(u, len(u) // 5, replace=False))
     ids, val = np.where(~test)[0], np.where(test)[0]
-    Z = np.clip((V - V[ids].mean()) / (V[ids].std() + 1e-6), -3, 3)
-    Z = torch.from_numpy(((Z - Z[ids].mean()) / Z[ids].std()).astype('f4')).to(dev)
     took = torch.from_numpy(np.array([c[1] for c in C], 'i8')).to(dev)
-    mind = grand.load(start, dev)
+    price = np.array([c[4].open()[c[1], COST] / 100 for c in C], 'f4')
+    say(f'  选的时候钱已经够的占 {100 * np.mean(price <= 1):.0f}%')
+    price = torch.from_numpy(np.maximum(price, 1)).to(dev)
 
-    def odds(i):
-        g, k, x, c, m = tensors(C, W, i, dev)
-        j = torch.from_numpy(i).to(dev)
-        return torch.log_softmax(mind(g, k, x, c, m)[0] / HEAT + (c * B[dry[j], part[j]][:, None]).sum(2), 1)
+    def run(lr, some, fake, save):
+        mind, g0 = grand.load(start, dev), np.random.default_rng(100 + r)
+        Z = F if fake else V
+        Z = np.clip((Z - Z[ids].mean()) / (Z[ids].std() + 1e-6), -3, 3)
+        Z = torch.from_numpy(((Z - Z[ids].mean()) / Z[ids].std()).astype('f4')).to(dev)
 
-    def sure():
-        P = torch.zeros(len(C), device=dev)
-        with torch.no_grad():
-            for i in grand.batches(C, W, np.arange(len(C)), 1024):
-                j = torch.from_numpy(i).to(dev)
-                P[j] = odds(i).gather(1, took[j, None])[:, 0]
-        return P
-
-    P0 = sure()
-    gap = np.abs(P0.exp().cpu().numpy() - np.array([c[2] for c in C]))
-    say(f'  {n} 局，{len(C)} 次选择；概率核对：中间差 {np.median(gap):.4f}，最差的百分之一差 {np.quantile(gap, 0.99):.4f}')
-    if np.median(gap) > 0.005 or np.quantile(gap, 0.99) > 0.08:
-        say('!! 停下：学习时算的概率和游戏里的对不上')
-        sys.exit(3)
-
-    def direction(p):
-        mind.zero_grad()
-        if not len(p):
-            return np.zeros(sum(q.numel() for k, q in mind.named_parameters() if not k.startswith('worth')), 'f4')
-        for i in grand.batches(C, W, p, 1024):
+        def odds(i, some=some):
+            g, k, x, c, m = tensors(C, W, i, dev)
             j = torch.from_numpy(i).to(dev)
-            (-(odds(i).gather(1, took[j, None])[:, 0] * Z[j]).sum()).backward()
-        return torch.cat([p.grad.flatten() for p in mind.parameters() if p.grad is not None]).cpu().numpy()
+            l = mind(g, k, x, c, m)[0] / HEAT + (c * B[dry[j], part[j]][:, None]).sum(2)
+            # 买不起的选了也白选，马上会重新想；真正买成的，是在买得起的里面挑出来的
+            return torch.log_softmax(l.masked_fill(c[:, :, COST] > price[j, None] + 0.011, -1e9) if some else l, 1)
 
-    fold, cut = (rr.permutation(len(u)) % 16)[np.searchsorted(u, G)], []
-    way = np.array([direction(ids[fold[ids] == k]) for k in range(16)])
-    for _ in range(200):
-        o = rr.permutation(16)
-        x, y = way[o[:8]].sum(0), way[o[8:]].sum(0)
-        cut.append(x @ y / (np.linalg.norm(x) * np.linalg.norm(y) + 1e-9))
-    mind.zero_grad()
-    op, kl, en = torch.optim.Adam(mind.parameters(), lr=lr, eps=1e-5), [], []
-    for i in grand.batches(C, W, ids, 512, rr):
-        j = torch.from_numpy(i).to(dev)
-        l = odds(i)
-        d = l.gather(1, took[j, None])[:, 0] - P0[j]
-        q, e = d.exp(), -(l.exp() * l.clamp(min=-30)).sum(1).mean()
-        loss = -torch.min(q * Z[j], q.clamp(0.8, 1.2) * Z[j]).mean() - 0.01 * e
-        op.zero_grad()
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(mind.parameters(), 0.5)
-        op.step()
-        kl.append((d.detach().exp() - 1 - d.detach()).mean())
-        en.append(e.detach())
-        if len(kl) % 20 == 0 and torch.stack(kl[-20:]).mean().item() > 0.03:
-            say('  改得太多，提前收手')
-            break
-    up = ((sure() - P0).exp().clamp(max=5) - 1) * Z
-    up = up.cpu().numpy()
+        def sure(**k):
+            P = torch.zeros(len(C), device=dev)
+            with torch.no_grad():
+                for i in grand.batches(C, W, np.arange(len(C)), 1024):
+                    j = torch.from_numpy(i).to(dev)
+                    P[j] = odds(i, **k).gather(1, took[j, None])[:, 0]
+            return P
 
-    def better(p):
-        s = np.bincount(np.searchsorted(u, G[p]), up[p], len(u))
-        s = s[np.isin(u, G[p])]
-        return s.mean() / (s.std() / len(s) ** 0.5), 1e3 * up[p].mean()
+        gap = np.abs(sure(some=False).exp().cpu().numpy() - np.array([c[2] for c in C]))
+        if np.median(gap) > 0.005 or np.quantile(gap, 0.99) > 0.08:
+            say(
+                f'!! 停下：学习时算的概率和游戏里的对不上（中间 {np.median(gap):.4f}，最差的百分之一 {np.quantile(gap, 0.99):.4f}）'
+            )
+            sys.exit(3)
+        P0 = sure()
+        op, kl, en = torch.optim.Adam(mind.parameters(), lr=lr, eps=1e-5), [], []
+        for i in grand.batches(C, W, ids, 512, g0):
+            j = torch.from_numpy(i).to(dev)
+            l = odds(i)
+            d = l.gather(1, took[j, None])[:, 0] - P0[j]
+            q, e = d.exp(), -(l.exp() * l.clamp(min=-30)).sum(1).mean()
+            loss = -torch.min(q * Z[j], q.clamp(0.8, 1.2) * Z[j]).mean() - 0.01 * e
+            op.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(mind.parameters(), 0.5)
+            op.step()
+            kl.append((d.detach().exp() - 1 - d.detach()).mean())
+            en.append(e.detach())
+            if len(kl) % 20 == 0 and torch.stack(kl[-20:]).mean().item() > 0.03:
+                say('  改得太多，提前收手')
+                break
+        up = (((sure() - P0).exp().clamp(max=5) - 1) * Z).cpu().numpy()
 
-    (t1, g1), (t2, g2) = better(ids), better(val)
-    grand.store(mind.cpu(), to)
-    say(
-        f'  学 {time.time() - t0:.0f} 秒（步子 {lr:g}）：两半方向相似 {np.mean(cut):.2f}，改动 {torch.stack(kl[-20:]).mean().item():.4f}，犹豫 '
-        f'{torch.stack(en).mean().item():.2f}；练过的局变好 {g1:.1f}/千（t = {t1:.1f}），没练过的局 {g2:.1f}/千（t = {t2:.1f}）'
-    )
-    return t2
+        def better(p):
+            s = np.bincount(np.searchsorted(u, G[p]), up[p], len(u))[np.isin(u, G[p])]
+            return f'{1e3 * up[p].mean():.1f}/千（t = {s.mean() / (s.std() / len(s) ** 0.5):.1f}）'
+
+        van = np.isin(G, [n for n in u if kinds[n].startswith('原版')])
+        say(
+            f'  {"假功劳" if fake else "真功劳"}，{"只和买得起的比" if some else "和所有选项比"}，步子 {lr:g}：改动 {torch.stack(kl[-20:]).mean().item():.4f}，'
+            f'犹豫 {torch.stack(en).mean().item():.2f}；练过的局变好 {better(ids)}，没练过的局 {better(val)}，其中对原版 {better(val[van[val]])}'
+        )
+        if save:
+            grand.store(mind.cpu(), to)
+
+    for k, q in enumerate(tries):
+        run(*q, k == 0)
+    say(f'  {len(u)} 局，{len(C)} 次选择，学了 {time.time() - t0:.0f} 秒')
 
 
 def main():
@@ -265,7 +312,7 @@ def main():
     p.add_argument('--water', type=float, default=0.5)
     p.add_argument('--extra', default='', help='她另加的数字，例如 seas=1')
     p.add_argument('--first', type=int, default=8000000)
-    p.add_argument('--lr', type=float, default=1e-4)
+    p.add_argument('--tries', default='1e-4:1:0,1e-4:1:1', help='步子:只和买得起的比:用假功劳，用逗号隔开；存第一个')
     p.add_argument('--lam', type=float, default=0.7)
     p.add_argument('--round', type=int, default=1)
     p.add_argument('--to')
@@ -281,7 +328,8 @@ def main():
 
     mind = lambda r: f'{a.out}/脑{r}.mind'
     if a.what == 'learn':
-        learn(a, a.round, mind(a.round - 1), a.to or mind(a.round), a.lr, say)
+        tries = [(float(x), y == '1', z == '1') for x, y, z in (q.split(':') for q in a.tries.split(','))]
+        learn(a, a.round, mind(a.round - 1), a.to or mind(a.round), tries, say)
         return
     hold = atlas.lock(a.out)
     if a.cloud:
@@ -306,8 +354,8 @@ def main():
                 a.out,
                 '--round',
                 str(r),
-                '--lr',
-                str(a.lr),
+                '--tries',
+                a.tries,
                 '--lam',
                 str(a.lam),
             ]
