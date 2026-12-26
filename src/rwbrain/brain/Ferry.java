@@ -57,6 +57,10 @@ final class Ferry {
             }
             if (t.loaded && load == 0) {
                 trips.remove(f.eh);
+                if (b.g.over > .5f)
+                    for (y w : b.eyes.builders)
+                        if (w.eh == t.passenger && b.macro.open(t.pool, tick))
+                            b.macro.mine(w, Macro.t("extractorT1"), t.pool, tick);
                 continue;
             }
             if (tick - t.since > 60 * 90) {
@@ -88,35 +92,49 @@ final class Ferry {
         y home = e.home;
         if (home == null) return;
         y who = null;
+        if (load == 0 && (who = passenger(f.eo, f.ep, f, tick)) == null) return;
+        Trip best = find(f.eo, f.ep, who == null ? f.eo : who.eo, who == null ? f.ep : who.ep, tick);
+        if (best == null) return;
+        best.since = tick;
+        best.loaded = load > 0;
+        best.passenger = who == null ? -1 : who.eh;
+        trips.put(f.eh, best);
+    }
+    /** The closest builder with nothing to do on his island; the last one at home stays. Without a ship f: whoever could go. */
+    y passenger(float fx, float fy, y f, int tick) {
+        y home = b.eyes.home, who = null;
         float wd = Float.MAX_VALUE;
-        if (load == 0) {
-            int near = 0;
-            for (y w : e.builders)
-                if (Game.reach(b.me, home.eo, home.ep, w.eo, w.ep, Game.LAND)) near++;
-            for (y w : e.builders) {
-                if (!w.aq() || booked(w) || b.macro.busyWith(w) || b.macro.hasLandPool(w, tick) || !f.d(w, false)) continue;
-                if (near <= 1 && Game.reach(b.me, home.eo, home.ep, w.eo, w.ep, Game.LAND)) continue;
-                float d = Game.d2(w.eo, w.ep, f.eo, f.ep);
-                if (d < wd) {
-                    wd = d;
-                    who = w;
-                }
+        int near = 0;
+        for (y w : b.eyes.builders)
+            if (Game.reach(b.me, home.eo, home.ep, w.eo, w.ep, Game.LAND)) near++;
+        for (y w : b.eyes.builders) {
+            if (!w.aq() || booked(w) || b.macro.busyWith(w) || b.macro.hasLandPool(w, tick) || f != null && !f.d(w, false))
+                continue;
+            if (near <= 1 && Game.reach(b.me, home.eo, home.ep, w.eo, w.ep, Game.LAND)) continue;
+            float d = Game.d2(w.eo, w.ep, fx, fy);
+            if (d < wd) {
+                wd = d;
+                who = w;
             }
-            if (who == null) return;
         }
-        float sx = who == null ? f.eo : who.eo, sy = who == null ? f.ep : who.ep;
+        return who;
+    }
+    /** The best free pool for a ship at (fx, fy) with the builder waiting at (sx, sy), and where to land. */
+    Trip find(float fx, float fy, float sx, float sy, int tick) {
+        Eyes e = b.eyes;
+        y home = e.home;
         Trip best = null;
         float bs = Float.MAX_VALUE;
         for (int i = 0; i < b.macro.pools.size(); i++) {
             float[] p = b.macro.pools.get(i);
-            if (!b.macro.open(i, tick) || target(i) || !Game.reach(b.me, f.eo, f.ep, p[0], p[1], Game.HOVER)) continue;
+            if (!b.macro.open(i, tick) || target(i) || !Game.reach(b.me, fx, fy, p[0], p[1], Game.HOVER)) continue;
             if (Game.dist(p[0], p[1], b.enemyX, b.enemyY) < 600 || e.danger(p[0], p[1], 380, tick) > 200) continue;
             float s = Game.dist(p[0], p[1], sx, sy) + 0.6f * Game.dist(p[0], p[1], home.eo, home.ep);
             if (s >= bs) continue;
             for (int k = 0; k < 16; k++) {
                 float x = p[0] + (float) (Math.random() * 200 - 100), y = p[1] + (float) (Math.random() * 200 - 100);
                 if (!b.me.a(x, y, x, y, Game.LAND) || !Game.reach(b.me, x, y, p[0], p[1], Game.LAND)
-                        || !b.me.a(f.eo, f.ep, x, y, Game.HOVER))
+                        || !b.me.a(fx, fy, x, y, Game.HOVER))
                     continue;
                 best = new Trip();
                 best.x = x;
@@ -126,10 +144,6 @@ final class Ferry {
                 break;
             }
         }
-        if (best == null) return;
-        best.since = tick;
-        best.loaded = load > 0;
-        best.passenger = who == null ? -1 : who.eh;
-        trips.put(f.eh, best);
+        return best;
     }
 }

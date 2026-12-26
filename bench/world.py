@@ -263,7 +263,11 @@ def load(d, M, B, start, step, upto=99):
 
 def exam(a, M, B, say):
     """留出的图上，同样的题：会看开局的她（“看开局N”= 学了 N 轮）和一直用同一种打法的她"""
-    P = [p for p in factory.library(a.lib, not a.seen) if p[3]['line'] > 0.7 and not (a.sea and p[3]['land'])]
+    P = [
+        p
+        for p in factory.library(a.lib, not a.seen)
+        if p[3]['line'] > 0.7 and not (a.sea and p[3]['land']) and (p[3]['hover'] or not a.hover)
+    ]
     P = factory.draw(P, a.openings, 11)
     box, mu, wild = a.out + ('/考试-练过的图.jsonl' if a.seen else '/考试.jsonl'), threading.Lock(), np.load(panel.TEMPERS)
     done, eyes = {tuple(q['key']) for q in factory.rows(box)}, {}
@@ -359,6 +363,7 @@ def main():
     p.add_argument('--who', default='')
     p.add_argument('--seen', action='store_true', help='exam：考练过的图')
     p.add_argument('--mind', default='', help='exam：名字里 *3 的网络在哪个目录')
+    p.add_argument('--hover', action='store_true', help='exam：只考气垫到得了的开局')
     p.add_argument('--sea', action='store_true', help='exam：只考陆路不通的开局')
     p.add_argument('--extra', default='', help='exam：名字后面带 + 的打法另加的数字')
     p.add_argument('--early', type=int, default=4, help='exam：家底差几倍满一分钟就算赢；0 = 真打到底，发布前必考')

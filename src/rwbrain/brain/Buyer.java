@@ -21,6 +21,8 @@ final class Buyer {
     static final int P = 11;
     static final int A = 41, S = Commander.NX + 8 + Guess.K;
     private static final class Option {
+        /** For a mine across the water: who makes the ship. */
+        y maker;
         String key;
         as type;
         y actor;
@@ -202,7 +204,7 @@ final class Buyer {
         for (Option o : options(tick, free))
             if (o.key.equals(want)) {
                 if (o.cost > cash(tick) || !buy(o, tick)) break;
-                if (o.place) {
+                if (o.place && o.maker == null) {
                     float[] j = b.macro.job(o.actor.eh);
                     int row = goalRow;
                     goalRow = bigRow;
@@ -295,7 +297,7 @@ final class Buyer {
                     looking = !done && o.type != null && Info.of(o.type).name.startsWith("seaFactory") && b.macro.searching();
             if (looking) return;
             if (done) keep();
-            if (done && o.place) {
+            if (done && o.place && o.maker == null) {
                 float[] j = b.macro.job(o.actor.eh);
                 site(o, j[0], j[1]);
                 free.remove(o.actor);
@@ -469,7 +471,7 @@ final class Buyer {
         begun++;
     }
     private void paid(Option o, int tick) {
-        ordered.put(o.actor.eh, tick + 60);
+        ordered.put((o.maker != null ? o.maker : o.actor).eh, tick + 60);
         pending.add(new double[] {o.cost, tick + 30});
     }
     /** The situation: what the commander sees, and what matters for the next purchase. */
@@ -530,6 +532,7 @@ final class Buyer {
                 }
             });
         who.addAll(free);
+        if (b.g.over > .5f) across(r, tick, income);
         for (y u : who) {
             if (!u.bT()) continue;
             boolean worker = !Info.of(u).building;
@@ -852,6 +855,7 @@ final class Buyer {
 
     // ---------- hands ----------
     private boolean buy(Option o, int tick) {
+        if (o.maker != null) return Game.run(b.me, o.maker, o.act);
         if (!o.place) return Game.run(b.me, o.actor, o.act);
         if (o.pool >= 0) {
             Game.early = o.cost > cash(tick) && early(o) > 0;
@@ -859,12 +863,82 @@ final class Buyer {
             Game.early = false;
             return done;
         }
+        float[] near = b.g.hire > .5f && !o.far ? hire(o) : null;
         if (Info.of(o.type).name.startsWith("seaFactory")) return b.macro.placeSea(o.actor, tick);
+        if (near != null) return b.macro.placeNear(o.actor, o.type, tick, near[0], near[1], 50, b.g.frontFar);
         if (o.far) return den != null && b.macro.placeNear(o.actor, o.type, tick, den[0], den[1], 60, 260);
         float[] c = o.front ? place(o.actor, front(), tick) : null;
         y h = b.eyes.home;
         if (c == null) c = h == null ? new float[] {o.actor.eo, o.actor.ep} : new float[] {h.eo, h.ep};
         return b.macro.placeNear(o.actor, o.type, tick, c[0], c[1], o.front ? 50 : 100, o.front ? b.g.frontFar : b.g.homeFar);
+    }
+    /** Hands the work to the closest idle worker who can walk there. Nobody can? Then it goes up where this one stands. */
+    private float[] hire(Option o) {
+        y h = b.eyes.home, best = null;
+        float[] c = o.front ? front() : null;
+        if (c == null) {
+            if (h == null) return null;
+            c = new float[] {h.eo, h.ep};
+        }
+        if (Game.reach(b.me, c[0], c[1], o.actor.eo, o.actor.ep, o.actor.h())) return null;
+        float d = Float.MAX_VALUE;
+        for (y w : b.macro.unemployed()) {
+            float q = Game.d2(w.eo, w.ep, c[0], c[1]);
+            if (q >= d || !w.bT() || !Game.reach(b.me, c[0], c[1], w.eo, w.ep, w.h()) || offer(w, o.type) == null) continue;
+            d = q;
+            best = w;
+        }
+        if (best != null) {
+            o.actor = best;
+            return null;
+        }
+        for (y x : b.eyes.buildings) {
+            float q = Game.d2(x.eo, x.ep, o.actor.eo, o.actor.ep);
+            if (q >= d || !Game.reach(b.me, x.eo, x.ep, o.actor.eo, o.actor.ep, o.actor.h())) continue;
+            d = q;
+            best = x;
+        }
+        return best == null ? null : new float[] {best.eo, best.ep};
+    }
+    private static s offer(y u, as t) {
+        if (u.N() != null)
+            for (Object q : u.N())
+                if (((s) q).i() == t && allowed((s) q, u)) return (s) q;
+        return null;
+    }
+    /**
+     * A mine on another island. Whoever wants it needs a ship first, so both are one decision with one price; Ferry does the
+     * rest. Not on offer while a ship is waiting or on order: that one goes by itself.
+     */
+    private void across(Map<String, Option> r, int tick, float income) {
+        if (b.macro.sea.isEmpty() || b.eyes.home == null) return;
+        for (y f : b.eyes.ferries)
+            if (!b.ferry.trips.containsKey(f.eh)) return;
+        as ship = Macro.t("hovercraft"), mine = null;
+        y maker = null;
+        s make = null;
+        for (y f : b.eyes.factories) {
+            if (((com.corrodinggames.rts.game.units.d.l) f).h(ship) > 0) return;
+            if (maker != null || !f.bT() || !idle(f, tick) || (make = offer(f, ship)) == null) continue;
+            maker = f;
+        }
+        if (maker == null) return;
+        make = offer(maker, ship);
+        y who = b.ferry.passenger(maker.eo, maker.ep, null, tick);
+        if (who == null || who.N() == null) return;
+        int cost = 0;
+        for (Object q : who.N()) {
+            as t = ((s) q).i();
+            if (t == null || !Info.of(t).extractor || !allowed((s) q, who)) continue;
+            mine = t;
+            cost = ((s) q).c();
+        }
+        if (mine == null || cost + make.c() > cash(tick) + income * b.g.reach) return;
+        Ferry.Trip t = b.ferry.find(maker.eo, maker.ep, who.eo, who.ep, tick);
+        String key = mine.i() + "·过海";
+        if (t == null) return;
+        add(r, key, mine, who, make, cost + make.c(), true, false, t.pool, tick);
+        if (r.containsKey(key)) r.get(key).maker = maker;
     }
     /**
      * Where to put what is meant for the front: next to our building closest to the enemy, or, with -Drwbrain.site.N = P or 3 x P

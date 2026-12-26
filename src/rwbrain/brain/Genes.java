@@ -63,6 +63,15 @@ final class Genes {
     /** Above 0.5: the free pools the buyer is told of include those that only a ship can get to. */
     float seas = 0;
     /**
+     * Above 0.5: what is to be built goes to a worker who can walk there. The first idle one on the list used to get it, and with
+     * him on another island nothing at home was ever built again.
+     */
+    float hire = 0;
+    /**
+     * Above 0.5: a mine across the water is one thing to decide on, ship included; the crossing itself needs no more thinking.
+     */
+    float over = 0;
+    /**
      * Above 0.5: nobody is sent after what he cannot hit (a gunship after a submarine), and nobody to a home of theirs that is
      * seen to be empty.
      */
