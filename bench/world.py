@@ -177,7 +177,7 @@ def learn(a, M, B, say):
         a.foes.split(',') if a.foes else [],
         [q for q in old(a.old.split(',') if a.old else [], M, a.past) if q['at'] in F],
     )
-    plus, end = f',{a.extra}' if a.extra else '', [f'-Drwbrain.early={a.early}']
+    end = [f'-Drwbrain.early={a.early}']
     by = [collections.defaultdict(list), collections.defaultdict(list)]  # 陆路通的、不通的，分开抽
     for p in P:
         by[int(p[3]['land'] == 0)][p[0]].append(p)
@@ -207,6 +207,7 @@ def learn(a, M, B, say):
             if foe is None or t == side:
                 z[t] = M.fix(np.round(eye(f[t]) + wander(g, M, a.far + (5 if r == 0 else 0)), 2))
         opt = [f'-Drwbrain.spots={i},{j}']
+        plus = f',{a.extra}' if a.extra and not (a.wet and f[0][1] > 0) else ''
         if foe is None:
             both = sum((M.options(t, [z[t]]) for t in (0, 1)), opt)
             job = list(atlas.job(M, m, seed, [[z[0]], [z[1]]])[:5])
@@ -296,7 +297,7 @@ def exam(a, M, B, say):
         mine = (
             panel.foe(w, t, wild) if w in panel.FOES and w not in B else factory.seat(M, z, t)
         )  # 考官的名字也能当考生，例如 App 版
-        if plus:
+        if plus and not (a.wet and F[m, i, j][t]['land']):
             mine = mine[0], f'{mine[1]},{a.extra}'.strip(',')
         if new:
             o = f'-Drwbrain.buy.{t}='
@@ -367,6 +368,7 @@ def main():
     p.add_argument('--seen', action='store_true', help='exam：考练过的图')
     p.add_argument('--mind', default='', help='exam：名字里 *3 的网络在哪个目录')
     p.add_argument('--soft', type=float, default=0.35, help='learn：没打完的局，家底差最多加减几分；0 = 平局一律半分')
+    p.add_argument('--wet', action='store_true', help='--extra 只在陆路不通时才加：过海的动作在陆地图上有害')
     p.add_argument('--hover', action='store_true', help='exam：只考气垫到得了的开局')
     p.add_argument('--sea', action='store_true', help='exam：只考陆路不通的开局')
     p.add_argument('--extra', default='', help='exam：名字后面带 + 的打法另加的数字')
