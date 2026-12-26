@@ -192,11 +192,14 @@ public final class Brain {
         }
     }
     private static final boolean[] OMNI = {Boolean.getBoolean("rwbrain.omni.0"), Boolean.getBoolean("rwbrain.omni.1")};
+    /** For exams only: from which second on this side is told where the enemy's buildings are. What would scouting be worth? */
+    private static final int[] PEEK = {Integer.getInteger("rwbrain.peek.0", -1), Integer.getInteger("rwbrain.peek.1", -1)};
     private void step(int tick) {
         if (tick < next) return;
         next = tick + 10;
         plainly();
         eyes.all = OMNI[me.k & 1];
+        eyes.peek = PEEK[me.k & 1] < 0 ? Integer.MAX_VALUE : 60 * PEEK[me.k & 1];
         eyes.together = g.allies > .5f;
         eyes.count = g.allies > 1.5f;
         eyes.scan(tick);

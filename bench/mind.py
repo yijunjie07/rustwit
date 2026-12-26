@@ -237,9 +237,15 @@ def learn(a, r, start, to, tries, say):
     took = torch.from_numpy(np.array([c[1] for c in C], 'i8')).to(dev)
     price = np.array([c[4].open()[c[1], COST] / 100 for c in C], 'f4')
     say(f'  选的时候钱已经够的占 {100 * np.mean(price <= 1):.0f}%')
-    price = torch.from_numpy(np.maximum(price, 1)).to(dev)
+    # 选的时候钱已经够，就一定马上买：这时选了谁，正好是在买得起的里面按概率抽的。钱不够、等一会儿才买成的，是挑过的，学了会偏
+    now = price <= 1
+    place = np.array([(c[4].open()[c[1], 1:3] > 0).any() for c in C])
 
-    def run(lr, some, fake, save):
+    def run(lr, some, fake, few, save, ids=ids, val=val):
+        lean = torch.zeros_like(B, requires_grad=True)  # few：网络不动，只学“每样朴素事实多喜欢一点”，一共 246 个数
+        if some:
+            ok = now & ~place if some > 1 else now
+            ids, val = ids[ok[ids]], val[ok[val]]
         mind, g0 = grand.load(start, dev), np.random.default_rng(100 + r)
         Z = F if fake else V
         Z = np.clip((Z - Z[ids].mean()) / (Z[ids].std() + 1e-6), -3, 3)
@@ -248,9 +254,14 @@ def learn(a, r, start, to, tries, say):
         def odds(i, some=some):
             g, k, x, c, m = tensors(C, W, i, dev)
             j = torch.from_numpy(i).to(dev)
-            l = mind(g, k, x, c, m)[0] / HEAT + (c * B[dry[j], part[j]][:, None]).sum(2)
+            with torch.set_grad_enabled(torch.is_grad_enabled() and not few):
+                l = mind(g, k, x, c, m)[0] / HEAT
+            l = l + (c * (B + lean)[dry[j], part[j]][:, None]).sum(2)
             # 买不起的选了也白选，马上会重新想；真正买成的，是在买得起的里面挑出来的
-            return torch.log_softmax(l.masked_fill(c[:, :, COST] > price[j, None] + 0.011, -1e9) if some else l, 1)
+            return torch.log_softmax(
+                l.masked_fill((c[:, :, COST] > 1.001) | (some > 1) & ((c[:, :, 1] > 0) | (c[:, :, 2] > 0)), -1e9) if some else l,
+                1,
+            )
 
         def sure(**k):
             P = torch.zeros(len(C), device=dev)
@@ -267,7 +278,7 @@ def learn(a, r, start, to, tries, say):
             )
             sys.exit(3)
         P0 = sure()
-        op, kl, en = torch.optim.Adam(mind.parameters(), lr=lr, eps=1e-5), [], []
+        op, kl, en = torch.optim.Adam([lean] if few else mind.parameters(), lr=lr, eps=1e-5), [], []
         for i in grand.batches(C, W, ids, 512, g0):
             j = torch.from_numpy(i).to(dev)
             l = odds(i)
@@ -276,7 +287,7 @@ def learn(a, r, start, to, tries, say):
             loss = -torch.min(q * Z[j], q.clamp(0.8, 1.2) * Z[j]).mean() - 0.01 * e
             op.zero_grad()
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(mind.parameters(), 0.5)
+            torch.nn.utils.clip_grad_norm_([lean] if few else mind.parameters(), 0.5)
             op.step()
             kl.append((d.detach().exp() - 1 - d.detach()).mean())
             en.append(e.detach())
@@ -291,11 +302,13 @@ def learn(a, r, start, to, tries, say):
 
         van = np.isin(G, [n for n in u if kinds[n].startswith('原版')])
         say(
-            f'  {"假功劳" if fake else "真功劳"}，{"只和买得起的比" if some else "和所有选项比"}，步子 {lr:g}：改动 {torch.stack(kl[-20:]).mean().item():.4f}，'
+            f'  {"假功劳" if fake else "真功劳"}，{"只和买得起的比" if some else "和所有选项比"}，{"只学 246 个偏好，" if few else ""}步子 {lr:g}：改动 {torch.stack(kl[-20:]).mean().item():.4f}，'
             f'犹豫 {torch.stack(en).mean().item():.2f}；练过的局变好 {better(ids)}，没练过的局 {better(val)}，其中对原版 {better(val[van[val]])}'
         )
-        if save:
+        if save and not few:
             grand.store(mind.cpu(), to)
+        if few:
+            np.save(f'{to}-偏好{int(fake)}.npy', lean.detach().cpu().numpy())
 
     for k, q in enumerate(tries):
         run(*q, k == 0)
@@ -328,7 +341,7 @@ def main():
 
     mind = lambda r: f'{a.out}/脑{r}.mind'
     if a.what == 'learn':
-        tries = [(float(x), y == '1', z == '1') for x, y, z in (q.split(':') for q in a.tries.split(','))]
+        tries = [(float(x), int(y), z == '1', bool(w)) for x, y, z, *w in (q.split(':') for q in a.tries.split(','))]
         learn(a, a.round, mind(a.round - 1), a.to or mind(a.round), tries, say)
         return
     hold = atlas.lock(a.out)

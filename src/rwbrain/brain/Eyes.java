@@ -83,6 +83,8 @@ final class Eyes {
                 own((y) u);
             else if (me.c(u.bX) && u.cN == null && seen(u))
                 enemy(u, tick);
+            else if (tick >= peek && me.c(u.bX) && u.cN == null && Info.of(u).building)
+                told(u, tick);
         }
         if (home == null && !buildings.isEmpty()) home = buildings.get(0);
         // forget what we can see is no longer there, and mobile units we lost track of long ago
@@ -176,6 +178,13 @@ final class Eyes {
         }
     }
 
+    /** For exams only: from this tick on we are told where their buildings stand, though we do not see them. */
+    int peek = Integer.MAX_VALUE;
+    private void told(am u, int tick) {
+        enemy(u, tick);
+        visible.remove(visible.size() - 1);
+        memory.get(u.eh).visible = false;
+    }
     private void enemy(am u, int tick) {
         Info i = Info.of(u);
         Seen s = memory.get(u.eh);
