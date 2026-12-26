@@ -280,7 +280,8 @@ def exam(a, M, B, say):
 
     def one(k):
         w, f, m, i, j, s, t = k
-        plus, w = w.endswith('+'), w.rstrip('+')  # 名字后面带 + 的：同样的打法，另加 --extra 里的数字
+        w, _, new = w.partition('*')  # 看开局0*3+：同样的打法，换成 --mind 里第 3 轮的网络
+        plus, w, new = k[0].endswith('+'), w.rstrip('+'), new.rstrip('+')  # 带 + 的：另加 --extra 里的数字
         if w.startswith('看开局'):
             z = eyes.setdefault(w, load(a.out, M, B, a.start, a.step, int(w[3:])))(phi(F[m, i, j][t]))
         else:
@@ -290,6 +291,9 @@ def exam(a, M, B, say):
         )  # 考官的名字也能当考生，例如 App 版
         if plus:
             mine = mine[0], f'{mine[1]},{a.extra}'.strip(',')
+        if new:
+            o = f'-Drwbrain.buy.{t}='
+            mine = [o + os.path.abspath(f'{a.mind}/脑{new}.mind') if v.startswith(o) else v for v in mine[0]], mine[1]
         van = isinstance(panel.FOES[f], int)
         g = panel.play(
             (
@@ -354,6 +358,7 @@ def main():
     p.add_argument('--step', type=float, default=5)
     p.add_argument('--who', default='')
     p.add_argument('--seen', action='store_true', help='exam：考练过的图')
+    p.add_argument('--mind', default='', help='exam：名字里 *3 的网络在哪个目录')
     p.add_argument('--sea', action='store_true', help='exam：只考陆路不通的开局')
     p.add_argument('--extra', default='', help='exam：名字后面带 + 的打法另加的数字')
     p.add_argument('--early', type=int, default=4, help='exam：家底差几倍满一分钟就算赢；0 = 真打到底，发布前必考')

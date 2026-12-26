@@ -294,6 +294,7 @@ final class Buyer {
             boolean done = buy(o, tick),
                     looking = !done && o.type != null && Info.of(o.type).name.startsWith("seaFactory") && b.macro.searching();
             if (looking) return;
+            if (done) keep();
             if (done && o.place) {
                 float[] j = b.macro.job(o.actor.eh);
                 site(o, j[0], j[1]);
@@ -926,6 +927,38 @@ final class Buyer {
      * One decision: second, number of choices, the one taken, its odds; then the situation and every choice, all in hundredths.
      */
     private void row(int tick, float[] x, List<Option> all, Option took, double p) {
+        if (BOUGHT && p >= 0)
+            held = new Held(tick, x, all, took, p, field);
+        else
+            write(tick, x, all, took, p, field);
+    }
+    /**
+     * -Drwbrain.bought=true: only decisions that became a purchase are written down. While saving up she may change her mind five
+     * times a second, thousands of times a game; those thoughts did nothing, and there is nothing to learn from them.
+     */
+    private static final boolean BOUGHT = Boolean.getBoolean("rwbrain.bought");
+    private Held held;
+    private static final class Held {
+        final int tick;
+        final float[] x;
+        final List<Option> all;
+        final Option took;
+        final double p;
+        final float[][] field;
+        Held(int tick, float[] x, List<Option> all, Option took, double p, float[][] field) {
+            this.tick = tick;
+            this.x = x;
+            this.all = all;
+            this.took = took;
+            this.p = p;
+            this.field = field;
+        }
+    }
+    private void keep() {
+        if (held != null) write(held.tick, held.x, held.all, held.took, held.p, held.field);
+        held = null;
+    }
+    private void write(int tick, float[] x, List<Option> all, Option took, double p, float[][] field) {
         String dir = System.getProperty("rwbrain.log");
         if (dir == null || !Boolean.getBoolean("rwbrain.rows")) return;
         try {
