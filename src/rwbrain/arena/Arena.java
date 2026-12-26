@@ -134,7 +134,7 @@ public final class Arena {
                 counts.append(' ').append(alive(t0)).append('/').append(alive(t1));
             }
             if (tick % 600 == 0) {
-                int a = alive(t0), b = alive(t1);
+                int a = WIPE ? alive(t0) : standing(t0), b = WIPE ? alive(t1) : standing(t1);
                 if (a == 0 || b == 0) {
                     winner = a == 0 ? 1 : 0;
                     break;
@@ -256,6 +256,21 @@ public final class Arena {
                 f.setAccessible(true);
                 ((Random) f.get(null)).setSeed(seed);
             }
+    }
+    /** The old rule of this arena: the war is only over when not a single unit is left. Only to compare with old results. */
+    private static final boolean WIPE = Boolean.getBoolean("rwbrain.wipe");
+    /**
+     * Who is still in the war? The game's own rule for a skirmish ("noConstructionOrTech", gameFramework.n.f): somebody with a
+     * factory, a command center or a builder. Mines, turrets, submarines and planes do not count.
+     */
+    static int standing(n t) {
+        int c = 0;
+        am[] us = am.bE.a();
+        for (int i = 0; i < am.bE.size(); i++) {
+            am u = us[i];
+            if (u != null && !u.bV && u.bX == t && !u.cT() && (u.bJ() || u.ak())) c++;
+        }
+        return c;
     }
     static int alive(n t) {
         int c = 0;

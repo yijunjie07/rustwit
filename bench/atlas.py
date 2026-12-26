@@ -142,24 +142,22 @@ def reach(out, old):
     print(f'一共 {Map(out).dim} 个数')
 
 
+GOES = '回家 我的矿 空矿 敌矿 敌老家 敌建筑 敌工厂 敌工人 敌军 会合 不动'.split()
+
+
 def late(out, old):
-    """再加几条只管 10 分钟以后的轴，各是一样朴素事实：不能打仗的运输船、工程兵、打得到已知敌人的、只有它打得到的、打它的火力有多少。
-    以前训练提前判赢，收尾那几分钟从没练过，还把“囤空船”练成了刷分"""
+    """再加几条只管 10 分钟以后的轴，各是一样朴素事实。买兵：不能打仗的运输船、工程兵、打得到已知敌人的、只有它打得到的、打它的火力有多少；
+    指挥：各种去处多爱去一点。以前赛场的规则是“一个单位都不剩”，还常常提前判赢，收尾那几分钟从没好好练过"""
     q = np.load(old + '/轴.npz')
     Q = q['axes']
     tags = [*(q['tags'] if 'tags' in q.files else ['多造飞机', '多造船', '多造气垫'])]
-    for f, name in (
-        (19, '后期爱运输船'),
-        (17, '后期爱工程兵'),
-        (38, '后期造打得到的'),
-        (39, '后期造只有它打得到的'),
-        (40, '后期造怕挨打的'),
-    ):
+    buy = (19, '爱运输船'), (17, '爱工程兵'), (38, '造打得到的'), (39, '造只有它打得到的'), (40, '造怕挨打的')
+    for f, name in [(82 + f, n) for f, n in buy] + [(123 + 76 + k, '爱去' + n) for k, n in enumerate(GOES)]:
         v = np.zeros(len(Q))
-        v[82 + f] = 1
+        v[f] = 1
         v -= Q @ (Q.T @ v)
         Q = np.c_[Q, v / np.linalg.norm(v)]
-        tags.append(name)
+        tags.append('后期' + name)
     os.makedirs(out, exist_ok=True)
     np.savez(out + '/轴.npz', axes=Q, tags=tags, **{k: q[k] for k in q.files if k not in ('axes', 'tags')})
     print(f'{Q.shape[1]} 条主轴，一共 {Map(out).dim} 个数')
