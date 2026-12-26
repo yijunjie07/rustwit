@@ -259,14 +259,15 @@ def exam(a, M, B, say):
         if w.startswith('看开局'):
             z = eyes.setdefault(w, load(a.out, M, B, a.start, a.step, int(w[3:])))(phi(F[m, i, j][t]))
         else:
-            z = M.zero() if w == '她' else B[w]
+            z = M.zero() if w in ('她', *panel.FOES) else B[w]
+        mine = panel.foe(w, t, wild) if w in panel.FOES else factory.seat(M, z, t)  # 考官的名字也能当考生，例如 App 版
         van = isinstance(panel.FOES[f], int)
         g = panel.play(
             (
                 m,
                 s,
                 t,
-                end(factory.spot(factory.seat(M, z, t), i, j)),
+                end(factory.spot(mine, i, j)),
                 ([], None) if van else panel.foe(f, 1 - t, wild),
                 panel.FOES[f] if van else 0,
             )
