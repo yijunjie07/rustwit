@@ -207,7 +207,8 @@ def learn(a, M, B, say):
             if foe is None or t == side:
                 z[t] = M.fix(np.round(eye(f[t]) + wander(g, M, a.far + (5 if r == 0 else 0)), 2))
         opt = [f'-Drwbrain.spots={i},{j}']
-        plus = f',{a.extra}' if a.extra and not (a.wet and f[0][1] > 0) else ''
+        dry = f[0][1] == 0  # 第 1 样事实是“陆路不通”
+        plus = f',{a.extra}' if a.extra and not (a.wet and dry) else ''
         if foe is None:
             both = sum((M.options(t, [z[t]]) for t in (0, 1)), opt)
             job = list(atlas.job(M, m, seed, [[z[0]], [z[1]]])[:5])

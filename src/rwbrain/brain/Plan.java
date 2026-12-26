@@ -144,7 +144,7 @@ final class Plan {
         now = new Way();
         eye.way(z, now.buy, now.go, now.second, now.site);
         for (float v : now.site[0]) now.picks |= v != 0;
-        now.genes = eye.numbers(z) + (o.f[1] > 0 || eye.wet.isEmpty() ? "" : "," + eye.wet);
+        now.genes = eye.numbers(z) + (o.f[1] > 0 && !eye.wet.isEmpty() ? "," + eye.wet : "");
         b.g.set(now.genes);
         b.story.tell(tick, "看开局：" + o.words() + "。这局打算：" + eye.words(z));
         if (Boolean.getBoolean("rwbrain.sync"))

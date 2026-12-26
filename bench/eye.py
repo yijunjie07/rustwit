@@ -129,6 +129,9 @@ def check(a, M, eye):
                 continue
             F, Z = (np.array([float(v) for v in r[k].split(',')]) for k in (1, 2))
             z = eye(world.phi(f))
+            if (a.wet in r[3]) == bool(f['land']) and a.wet:
+                bad += 1
+                print('过海的动作开反了', m, i, j, t)
             d, e = np.abs(F - world.phi(f)).max(), np.abs(Z - z).max()
             bad += d > 0.05 or e > 0.05
             if d > 0.05 or e > 0.05 or n < 2:
