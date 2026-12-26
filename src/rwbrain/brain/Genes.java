@@ -60,6 +60,8 @@ final class Genes {
     float hidden = 0;
     /** Above 0.5: once we clearly rule the map and know of nothing left, the squads look for what is hiding. */
     float mop = 0;
+    /** Above 0.5: the free pools the buyer is told of include those that only a ship can get to. */
+    float seas = 0;
     /**
      * Above 0.5: nobody is sent after what he cannot hit (a gunship after a submarine), and nobody to a home of theirs that is
      * seen to be empty.

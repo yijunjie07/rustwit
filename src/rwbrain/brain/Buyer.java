@@ -493,10 +493,19 @@ final class Buyer {
                 if (t != null) made += t.c();
             }
         }
-        return join(join(b.commander.look(tick),
+        return join(join(state(tick),
                             new float[] {e.income() / 100, lg(aa), lg(far), lg(efar), lg(eaa), lg(made), idle, lg(cash(tick))}),
                 b.guess.now);
     }
+    /**
+     * What the commander sees. The free pools across the water are worked out every two seconds, but nobody ever told the buyer.
+     */
+    private float[] state(int tick) {
+        float[] x = b.commander.look(tick);
+        if (b.g.seas > .5f) x[OPEN] += b.macro.sea.size();
+        return x;
+    }
+    private static final int OPEN = 24;
     private static final float[] NONE = new float[0];
     private static float[] join(float[] p, float[] q) {
         float[] r = Arrays.copyOf(p, p.length + q.length);
