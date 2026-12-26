@@ -1,5 +1,5 @@
 // 赛后复盘：读大脑自己的记录（只含它当时能看到的），找转折点，挑这局最值得学的几条。App 和 tools/report.mjs 共用。
-const NAME = { extractorT1: '一级矿', extractorT2: '二级矿', extractorT3: '三级矿', landFactory: '陆军厂', airFactory: '空军厂', seaFactory: '船厂', mechFactory: '机甲厂', heavyTank: '重型坦克', c_tank: '坦克', hoverTank: '悬浮坦克', heavyHoverTank: '重型悬浮坦克', c_artillery: '火炮', c_helicopter: '直升机', gunShip: '武装直升机', lightGunship: '轻型直升机', c_interceptor: '拦截机', missileShip: '导弹舰', battleShip: '战列舰', gunBoat: '炮艇', c_mammothTank: '猛犸坦克', c_laserTank: '激光坦克', builder: '工程兵', scout: '侦察兵', c_turret_t1: '炮塔', c_antiAirTurret: '防空塔', attackSubmarine: '潜艇', lightSub: '小潜艇', commandCenter: '指挥中心', fabricatorT1: '造钱厂', fabricatorT2: '二级造钱厂', dropship: '运输机', hovercraft: '登陆艇', amphibiousJet: '水陆两栖机', bomber: '轰炸机', heavyInterceptor: '重型拦截机', heavyArtillery: '重型火炮', heavyAAShip: '重型防空舰', plasmaTank: '等离子坦克', c_antiAirTurretT2: '二级防空塔', c_turret_t2_gun: '二级炮塔', c_turret_t2_flame: '喷火塔', c_turret_t1_artillery: '火炮塔', mechGun: '机枪机甲', mechMissile: '导弹机甲', mechArtillery: '火炮机甲', antiNukeLauncherC: '反核塔', aaBeamGunship: '防空光束机' }
+const NAME = { extractorT1: '一级矿', extractorT2: '二级矿', extractorT3: '三级矿', landFactory: '陆军厂', airFactory: '空军厂', seaFactory: '船厂', mechFactory: '机甲厂', heavyTank: '重型坦克', c_tank: '坦克', hoverTank: '悬浮坦克', heavyHoverTank: '重型悬浮坦克', c_artillery: '火炮', c_helicopter: '直升机', gunShip: '武装直升机', lightGunship: '轻型直升机', c_interceptor: '拦截机', missileShip: '导弹舰', battleShip: '战列舰', gunBoat: '炮艇', c_mammothTank: '猛犸坦克', c_laserTank: '激光坦克', builder: '工程兵', scout: '侦察兵', c_turret_t1: '炮塔', c_antiAirTurret: '防空塔', attackSubmarine: '潜艇', lightSub: '小潜艇', commandCenter: '指挥中心', fabricatorT1: '造钱厂', fabricatorT2: '二级造钱厂', dropship: '运输机', hovercraft: '登陆艇', amphibiousJet: '水陆两栖机', bomber: '轰炸机', heavyInterceptor: '重型拦截机', heavyArtillery: '重型火炮', heavyAAShip: '重型防空舰', plasmaTank: '等离子坦克', c_antiAirTurretT2: '二级防空塔', c_turret_t2_gun: '二级炮塔', c_turret_t2_flame: '喷火塔', c_turret_t1_artillery: '火炮塔', mechGun: '机枪机甲', mechMissile: '导弹机甲', mechArtillery: '火炮机甲', antiNukeLauncherC: '反核塔', aaBeamGunship: '防空光束机', builderShip: '工程船', missileTank: '导弹坦克', combatEngineer: '战斗工程兵', missileAirship: '导弹飞艇', spyDrone: '侦察机', repairbay: '维修站', laserDefence: '激光防御', outpostT1: '前哨', experimentalLandFactory: '实验工厂', artillery: '火炮' }
 const INCOME = { extractorT1: 12, extractorT2: 18, extractorT3: 30, extractorT3_overclocked: 45, extractorT3_reinforced: 30 } // 每秒，1.15 实测
 const clock = s => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`
 const sum = (o, f) => Object.entries(o).reduce((a, [k, v]) => a + (k.endsWith('*') ? 0 : f(k) * v), 0)
@@ -72,8 +72,10 @@ export function text(r) {
   if (r.army.length) o.push('', `结束时的主要兵力：${r.army.join('，')}`)
   return o.join('\n')
 }
+/** 游戏里的代号换成中文；名字后面的 + 是把它升级 */
+const plain = t => t.replace(/(目标 )?([A-Za-z_]\w*)(\+?)/g, (x, aim, n, up) => NAME[n] ? (aim ? '目标' : '') + (up ? '升级' : '') + NAME[n] : x).replace(/升(?=[一二三]级矿)/g, '升成')
 export function parse(jsonl, tale) {
   const rows = jsonl.split('\n').filter(Boolean).flatMap(l => { try { return [JSON.parse(l)] } catch { return [] } }) // 游戏中途退出时最后一行可能不完整
-  const story = tale.split('\n').flatMap(l => { const m = /^(\d+):(\d\d)\s+(.*)$/.exec(l); return m ? [{ t: m[1] * 60 + +m[2], text: m[3].replace(/目标 (\w+)/g, (x, n) => NAME[n] ? '目标' + NAME[n] : x) }] : [] })
+  const story = tale.split('\n').flatMap(l => { const m = /^(\d+):(\d\d)\s+(.*)$/.exec(l); return m ? [{ t: m[1] * 60 + +m[2], text: plain(m[3]) }] : [] })
   return { rows, story, frames: frames(rows), report: report(rows, story) }
 }
