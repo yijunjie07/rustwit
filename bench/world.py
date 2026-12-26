@@ -32,10 +32,13 @@ def phi(f):
     return np.clip(np.array(v, float), -2, 2)
 
 
+SOFT = 0.35  # 没打完的局，家底差最多加减几分；0 = 只看输赢，平局一律半分
+
+
 def soft(q):
-    """0 号位得几分：赢 1，输 0；没打完就看家底差，0.15 到 0.85"""
+    """0 号位得几分：赢 1，输 0；没打完就看家底差"""
     v = q['win']
-    return v if v in (0, 1) else 0.5 + 0.35 * float(np.tanh(q.get('rich', 0)))
+    return v if v in (0, 1) else 0.5 + SOFT * float(np.tanh(q.get('rich', 0)))
 
 
 class Eye:
@@ -363,6 +366,7 @@ def main():
     p.add_argument('--who', default='')
     p.add_argument('--seen', action='store_true', help='exam：考练过的图')
     p.add_argument('--mind', default='', help='exam：名字里 *3 的网络在哪个目录')
+    p.add_argument('--soft', type=float, default=0.35, help='learn：没打完的局，家底差最多加减几分；0 = 平局一律半分')
     p.add_argument('--hover', action='store_true', help='exam：只考气垫到得了的开局')
     p.add_argument('--sea', action='store_true', help='exam：只考陆路不通的开局')
     p.add_argument('--extra', default='', help='exam：名字后面带 + 的打法另加的数字')
@@ -373,6 +377,8 @@ def main():
     p.add_argument('--jobs', type=int, default=4)
     p.add_argument('--cloud', type=float, default=0)
     a = p.parse_args()
+    global SOFT
+    SOFT = a.soft
     hold, t0, M, q = atlas.lock(a.out), time.time(), atlas.Map(a.out), np.load(a.book)
     if a.cloud:
         cloud.SKIP += ['*.buys', '*.fields', '*.grounds', '*.done.csv', '*deeds.csv']
