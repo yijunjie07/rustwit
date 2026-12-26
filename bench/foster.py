@@ -50,7 +50,7 @@ def play(j):
             return dict(
                 error=g['error'],
                 result=g.get('result'),
-                rich=arena.rich(g.get('stat', [])),
+                rich=g['rich'] if 'rich' in g else arena.rich(g.get('stat', [])),
                 me=[whims.style(q) for q in X],
                 go=[whims.march(f'{d}{t}.orders') for t in (0, 1)],
                 rows=X,

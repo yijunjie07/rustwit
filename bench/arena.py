@@ -99,6 +99,8 @@ def play(job):
     if r:
         w = int(r[1])
         g.update(result='win' if w == side else 'draw' if w < 0 else 'loss', minutes=int(r[2]) / 3600, ms=int(r[3]))
+        if q := re.search(r'^RICH (\d+) (\d+)', o, re.M):
+            g['rich'] = round(math.log(int(q[1]) / int(q[2])), 2)
         g['stat'] = [
             (int(t), n, int(c), k, int(b), int(x))
             for t, n, c, k, b, x in re.findall(r'^STAT (\d) (\S+) (\d+) ([bu]) (\d+) (\d+)', o, re.M)
@@ -107,7 +109,8 @@ def play(job):
 
 
 def rich(stat):
-    """打完时双方家底差多少（对数，0 号位减 1 号位）：打不出胜负的局也能看出谁占优"""
+    """打完时双方家底差多少（对数，0 号位减 1 号位）：打不出胜负的局也能看出谁占优。
+    只给旧程序用：它把空的运输船也算进去；新程序在 Arena 里算好了（RICH）"""
     w = [500.0 + sum(c * (b - x) for t, _, c, _, b, x in stat if t == k) for k in (0, 1)]
     return round(math.log(max(w[0], 1) / max(w[1], 1)), 2)
 

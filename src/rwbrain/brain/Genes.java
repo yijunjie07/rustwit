@@ -58,6 +58,13 @@ final class Genes {
     float ahead = 0;
     /** Above 0.5: factories and turrets may also be put up near the enemy, where nobody is known to look. */
     float hidden = 0;
+    /** Above 0.5: once we clearly rule the map and know of nothing left, the squads look for what is hiding. */
+    float mop = 0;
+    /**
+     * Above 0.5: nobody is sent after what he cannot hit (a gunship after a submarine), and nobody to a home of theirs that is
+     * seen to be empty.
+     */
+    float able = 0;
     /** 1: see what our allies have and see, and leave their mines alone; 2: also count on them in a fight; 3: also join them. */
     float allies = 0;
     /**

@@ -70,7 +70,7 @@ def play(j):
             error=g['error'],
             score={'win': 1.0, 'loss': 0.0}.get(g.get('result'), 0.5),
             minutes=round(g.get('minutes', 0), 1),
-            rich=arena.rich(g.get('stat', [])),
+            rich=g['rich'] if 'rich' in g else arena.rich(g.get('stat', [])),
             me=whims.style(records.rows(d + '.rows.csv')),
             go=whims.march(d + '.orders'),
         )

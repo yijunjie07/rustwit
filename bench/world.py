@@ -256,11 +256,16 @@ def exam(a, M, B, say):
 
     def one(k):
         w, f, m, i, j, s, t = k
+        plus, w = w.endswith('+'), w.rstrip('+')  # 名字后面带 + 的：同样的打法，另加 --extra 里的数字
         if w.startswith('看开局'):
             z = eyes.setdefault(w, load(a.out, M, B, a.start, a.step, int(w[3:])))(phi(F[m, i, j][t]))
         else:
-            z = M.zero() if w in ('她', *panel.FOES) else B[w]
-        mine = panel.foe(w, t, wild) if w in panel.FOES else factory.seat(M, z, t)  # 考官的名字也能当考生，例如 App 版
+            z = B[w] if w in B else M.zero()
+        mine = (
+            panel.foe(w, t, wild) if w in panel.FOES and w not in B else factory.seat(M, z, t)
+        )  # 考官的名字也能当考生，例如 App 版
+        if plus:
+            mine = mine[0], f'{mine[1]},{a.extra}'.strip(',')
         van = isinstance(panel.FOES[f], int)
         g = panel.play(
             (
@@ -323,6 +328,7 @@ def main():
     p.add_argument('--step', type=float, default=5)
     p.add_argument('--who', default='')
     p.add_argument('--seen', action='store_true', help='exam：考练过的图')
+    p.add_argument('--extra', default='', help='exam：名字后面带 + 的打法另加的数字')
     p.add_argument('--early', type=int, default=4, help='exam：家底差几倍满一分钟就算赢；0 = 真打到底，发布前必考')
     p.add_argument('--openings', type=int, default=100)
     p.add_argument('--each', type=int, default=1)

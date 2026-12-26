@@ -390,7 +390,8 @@ final class General {
         for (Squad o : squads)
             if (o != s) add(r, s, SQUAD, o.x, o.y, 0, 0, true, o, true);
         for (Squad o : pals.values()) add(r, s, SQUAD, o.x, o.y, 0, 0, true, o, true);
-        add(r, s, BASE, b.enemyX, b.enemyY, 0, 0, Game.visible(b.me, b.enemyX, b.enemyY), null, true);
+        if (b.g.able < .5f || !deserted())
+            add(r, s, BASE, b.enemyX, b.enemyY, 0, 0, Game.visible(b.me, b.enemyX, b.enemyY), null, true);
         around(r, s, BASE, b.enemyX, b.enemyY, 0, 0, Game.visible(b.me, b.enemyX, b.enemyY));
         boolean aid = b.g.aid > .5f && e.together;
         if (aid) {
@@ -418,6 +419,7 @@ final class General {
                     : q.info.attacks && tick - q.tick < 60 * 20 ? TROOPS
                                                                 : -1;
             if (t < 0 || s.kind == 5 && !q.info.flies) continue;
+            if (b.g.able > .5f && t == TROOPS && !Hunt.able(s.us, q.info)) continue;
             int cell = t == THEIR_MINE ? 60 : 320;
             String key = t + ":" + (int) (q.x / cell) + ":" + (int) (q.y / cell);
             List<Eyes.Seen> l = near.get(key);
@@ -637,6 +639,10 @@ final class General {
         meet(tick);
         settle(tick);
         gather();
+        if (leads && tick >= tell && mop(tick)) {
+            tell = tick + 40;
+            return;
+        }
         if (answered(tick) && tick >= think && !squads.isEmpty()) {
             think = tick + (int) b.g.ask;
             Squad s = null;
@@ -655,6 +661,34 @@ final class General {
     /** On its way around a flank: half a turn is worth nothing, so it only thinks again when something happens. */
     private boolean turning(Squad s, int tick) {
         return s.goal != null && s.goal.side != 0 && !s.goal.round && tick - s.since < 60 * 40;
+    }
+    private boolean bare;
+    /** We have seen with our own eyes that nothing stands in their home any more, and have not seen anything there since. */
+    private boolean deserted() {
+        boolean left = false;
+        for (Eyes.Seen q : b.eyes.memory.values()) left |= q.info.building && Game.d2(q.x, q.y, b.enemyX, b.enemyY) < 450 * 450;
+        if (left)
+            bare = false;
+        else if (Game.visible(b.me, b.enemyX, b.enemyY))
+            bare = true;
+        return bare;
+    }
+    private boolean mopping;
+    /** What is left of them is hiding: everybody goes looking, instead of visiting their empty home again and again. */
+    private boolean mop(int tick) {
+        Eyes e = b.eyes;
+        if (b.g.mop < .5f || !b.hunt.lastOnes() || !Game.visible(b.me, b.enemyX, b.enemyY) && !mopping) return false;
+        for (Eyes.Seen s : e.memory.values())
+            if ((s.info.building || s.info.builder || s.info.combat && !s.info.flies && !s.info.naval && s.visible)
+                    && Game.reach(b.me, e.home.eo, e.home.ep, s.x, s.y, Game.LAND))
+                return false;
+        if (!mopping) b.story.tell(tick, "对方的老家已经空了，分头去找躲起来的残余");
+        mopping = true;
+        speaking = true;
+        b.hunt.spreadOut(e.army, Game.LAND, tick);
+        speaking = false;
+        for (Squad s : squads) s.goal = null;
+        return true;
     }
     private boolean arrived(Squad s) { return s.goal != null && Game.d2(s.x, s.y, s.goal.x, s.goal.y) < 200 * 200; }
     /** No order, just arrived, more enemies around than when it was asked, or a third of it lost. */

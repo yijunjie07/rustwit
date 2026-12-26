@@ -82,6 +82,7 @@ final class Hunt {
         float bs = 0;
         for (Eyes.Seen s : e.memory.values()) {
             if (ground ? s.info.flies : !s.info.flies) continue;
+            if (b.g.able > .5f && !able(us, s.info)) continue;
             boolean near = Game.d2(s.x, s.y, home.eo, home.ep) < 600 * 600;
             float aa = e.antiAir(s.x, s.y, 260);
             if (!near && (power < b.g.wing && !lastOnes() || aa > power * b.g.wingRisk)) continue;
@@ -155,6 +156,7 @@ final class Hunt {
         Eyes.Seen best = null;
         float bd = Float.MAX_VALUE;
         for (Eyes.Seen s : e.memory.values()) {
+            if (b.g.able > .5f && !able(us, s.info)) continue;
             float d = Game.d2(s.x, s.y, us.get(0).eo, us.get(0).ep) * (s.info.naval ? 0.3f : 1);
             if (d < bd && Game.reach(b.me, us.get(0).eo, us.get(0).ep, s.x, s.y, Game.WATER)) {
                 bd = d;
@@ -167,6 +169,12 @@ final class Hunt {
             spreadOut(us, Game.WATER, tick);
     }
 
+    /** Can any of them hit it at all? */
+    static boolean able(List<y> us, Info what) {
+        for (y u : us)
+            if (Info.of(u).hits(what)) return true;
+        return false;
+    }
     /** We clearly rule the map: whatever is left is hiding. */
     boolean lastOnes() {
         Eyes e = b.eyes;

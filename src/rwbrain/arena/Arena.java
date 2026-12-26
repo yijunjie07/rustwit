@@ -152,6 +152,7 @@ public final class Arena {
         }
         if (rec != null) engine.cb.e();
         report();
+        System.out.println("RICH " + (int) worth(t0) + " " + (int) worth(t1));
         Deeds.write();
         System.out.println("ARENA winner=" + winner + " tick=" + tick + " ms=" + (System.nanoTime() - wall) / 1000000
                 + " hook=" + System.getProperty("rwbrain.ticks", "none") + " units=" + alive(t0) + "/" + alive(t1)
@@ -164,12 +165,16 @@ public final class Arena {
     private static final int RESEED_AT = Integer.parseInt(RESEED[0]);
     private static final double EARLY = Double.parseDouble(System.getProperty("rwbrain.early", "0"));
     private static int lead;
-    private static double worth(n t) {
+    /** What a side has that is worth something in a war: buildings, what can shoot, a few workers. No empty transports. */
+    static double worth(n t) {
         double w = 1000;
+        int workers = 0;
         am[] us = am.bE.a();
         for (int i = 0; i < am.bE.size(); i++) {
             am u = us[i];
-            if (u != null && u.bX == t && !u.bV && !u.u()) w += u.r().c();
+            if (u == null || u.bX != t || u.bV || u.u()) continue;
+            boolean shoots = u instanceof com.corrodinggames.rts.game.units.y && ((com.corrodinggames.rts.game.units.y) u).l();
+            if (u.r().j() || shoots && !u.r().m() || u.r().m() && workers++ < 6) w += u.r().c();
         }
         return w;
     }
