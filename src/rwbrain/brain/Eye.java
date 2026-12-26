@@ -61,7 +61,10 @@ final class Eye {
         habits = new String[i.readInt()];
         for (int k = 0; k < habits.length; k++) habits[k] = i.readUTF();
         shows = table(i);
+        wet = i.available() > 0 ? i.readUTF() : "";
     }
+    /** More genes where there is no way to them over land: crossing the water is of no use, and does harm, anywhere else. */
+    final String wet;
     private static float[][] table(DataInputStream i) throws IOException {
         float[][] r = new float[i.readInt()][i.readInt()];
         for (float[] p : r)

@@ -79,7 +79,7 @@ def habits(M, d):
     return names, B
 
 
-def write(out, M, eye, names, B):
+def write(out, M, eye, names, B, wet=''):
     b, f = b'', lambda *v: struct.pack(f'>{len(v)}f', *map(float, v))
     i, s = lambda *v: struct.pack(f'>{len(v)}i', *map(int, v)), lambda x: struct.pack('>H', len(x.encode())) + x.encode()
 
@@ -93,7 +93,7 @@ def write(out, M, eye, names, B):
         b += table(G) + table(q)
     b += i(len(M.genes_)) + b''.join(s(g) + f(base, step, r) for (g, base, step), r in zip(M.genes_, M.rest))
     b += i(len(M.yes)) + b''.join(s(g) + bytes([g in M.still]) for g in M.yes)
-    b += i(len(names)) + b''.join(map(s, names)) + table(B)
+    b += i(len(names)) + b''.join(map(s, names)) + table(B) + s(wet)
     with open(out + '.tmp', 'wb') as o:
         o.write(b)
     os.replace(out + '.tmp', out)
@@ -145,13 +145,14 @@ def main():
     p.add_argument('--upto', type=int, default=99)
     p.add_argument('--start', default='三代,小岛解')
     p.add_argument('--step', type=float, default=5)
+    p.add_argument('--wet', default='', help='陆路不通时另加的数字，例如 hire=1,over=1')
     p.add_argument('--lib')
     p.add_argument('--check', type=int, default=0)
     a = p.parse_args()
     M, q = atlas.Map(a.dir), np.load(a.dir + '/打法册.npz')
     eye = world.load(a.dir, M, {k: q[k] for k in q.files}, a.start, a.step, a.upto)
     names, B = habits(M, a.dir)
-    write(a.out, M, eye, names, B)
+    write(a.out, M, eye, names, B, a.wet)
     print(f'学了 {len(eye.steps)} 轮 → {a.out}（{os.path.getsize(a.out) / 1000:.0f} KB）')
     if a.check:
         check(a, M, eye)
