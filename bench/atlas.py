@@ -142,6 +142,29 @@ def reach(out, old):
     print(f'一共 {Map(out).dim} 个数')
 
 
+def late(out, old):
+    """再加几条只管 10 分钟以后的轴，各是一样朴素事实：不能打仗的运输船、工程兵、打得到已知敌人的、只有它打得到的、打它的火力有多少。
+    以前训练提前判赢，收尾那几分钟从没练过，还把“囤空船”练成了刷分"""
+    q = np.load(old + '/轴.npz')
+    Q = q['axes']
+    tags = [*(q['tags'] if 'tags' in q.files else ['多造飞机', '多造船', '多造气垫'])]
+    for f, name in (
+        (19, '后期爱运输船'),
+        (17, '后期爱工程兵'),
+        (38, '后期造打得到的'),
+        (39, '后期造只有它打得到的'),
+        (40, '后期造怕挨打的'),
+    ):
+        v = np.zeros(len(Q))
+        v[82 + f] = 1
+        v -= Q @ (Q.T @ v)
+        Q = np.c_[Q, v / np.linalg.norm(v)]
+        tags.append(name)
+    os.makedirs(out, exist_ok=True)
+    np.savez(out + '/轴.npz', axes=Q, tags=tags, **{k: q[k] for k in q.files if k not in ('axes', 'tags')})
+    print(f'{Q.shape[1]} 条主轴，一共 {Map(out).dim} 个数')
+
+
 def grow(out, old, src, n=8):
     """下一张地图。新的轴只管 10 分钟以后：以前的轴都是整局一起动的，而多数局到不了那么晚，后期的偏好几乎没练过"""
     q, G = np.load(old + '/轴.npz'), [g for g in games(src) if g.get('go')]
@@ -184,6 +207,7 @@ class Map:
         s.spare = int(q['spare']) if 'spare' in q.files else 0  # 买兵另加几样事实：同类工厂闲着几成、这种兵到得了敌人家吗
         s.rest = q['rest'] if 'rest' in q.files else np.zeros(len(s.genes_))  # 原来的她在哪：enough 原来是关着的
         s.sites = int(q['sites']) if 'sites' in q.files else 0
+        s.tags = [str(v) for v in q['tags']] if 'tags' in q.files else []  # 最后几条主轴的名字
         s.still = [str(v) for v in q['still']] if 'still' in q.files else []  # 证明过有害或没用，不再试
         more = [] if s.role is None else [s.role.shape[1], s.facts, s.facts, len(SPLIT)]
         s.at = np.cumsum(

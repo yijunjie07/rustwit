@@ -25,6 +25,7 @@ FOES = {
     '340 改': (general.BRAIN, True, '', '340全'),
     '374 改': (general.BRAIN, True, '', '374走'),
     '强10': (general.BRAIN, True, 'wing=1045,wingRisk=0.3842', '强10'),  # 第一代强点（2026-12-26）
+    '原版1.4倍': 1,
     '原版1.8倍': 2,
     '原版3.7倍': 3,
 }

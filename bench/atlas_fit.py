@@ -31,7 +31,7 @@ def effect(M, Z):
 
 
 def names(M):
-    r = [f'轴{k + 1}' for k in range(M.n)]
+    r = [f'轴{k + 1}' for k in range(M.n - len(M.tags))] + M.tags
     if M.role is not None:
         f = ['左右翼', '同一侧', '离敌军主力', '敌军被缠住', '缠住时离战场', '绕哪边', '绕路']
         f = [*f, '人手已够', '人手已够×优势', '离别队远', '离别队远×优势', '进攻×优势', '慢队进攻', '快队进攻', '气垫队进攻'][
@@ -71,6 +71,9 @@ def lift(M, z, old):
     if old.fund:
         k = old.part(z, old.where + 2)
         r[M.at[M.where + 2] : M.at[M.where + 2] + len(k)] = k
+    if old.sites:
+        k = old.part(z, old.where + 3)
+        r[M.at[M.where + 3] : M.at[M.where + 3] + len(k)] = k
     return r
 
 
@@ -162,14 +165,14 @@ def blocks(M, m, a, b, other, maps):
     }
 
 
-def solve(X, y, lam, steps=12):
-    """逻辑回归，每列有自己的收缩力度。返回权重和它的不确定程度"""
+def solve(X, y, lam, steps=12, wt=1.0):
+    """逻辑回归，每列有自己的收缩力度；wt：每局算多少分量。返回权重和它的不确定程度"""
     w = np.zeros(X.shape[1])
     for _ in range(steps):
         p = 1 / (1 + np.exp(-X @ w))
-        s = np.maximum(p * (1 - p), 1e-4)
+        s = np.maximum(p * (1 - p), 1e-4) * wt
         H = (X * s[:, None]).T @ X + np.diag(lam)
-        step = np.linalg.solve(H, X.T @ (y - p) - lam * w)
+        step = np.linalg.solve(H, X.T @ ((y - p) * wt) - lam * w)
         w += step
         if np.abs(step).max() < 1e-4:
             break

@@ -70,7 +70,7 @@ def wander(g, M, far):
     z = atlas.draw(g, M, far)
     if g.random() < 0.5:
         z[: M.n] = 0
-        near = M.n - 3 if g.random() < 0.4 else 0  # 最后三条是飞机、船、悬浮：以前从没试过，多给些机会，好不好还是看输赢
+        near = M.n - max(3, len(M.tags)) if g.random() < 0.4 else 0  # 最后几条以前从没试过，多给些机会，好不好还是看输赢
         for k in g.choice(np.arange(near, M.n), int(g.integers(1, 4)), replace=False):
             z[k] = round(float(g.choice([-1, 1]) * g.uniform(4, 16)), 2)
     return z
@@ -102,6 +102,7 @@ def fit(M, R, F, say, lam=(300.0, None, 1000.0)):
     fold = np.random.default_rng(5).permutation(len(maps))[[maps.index(q['at'][0]) for q in R]] % 5
     A = np.hstack([*X, Q, W])
     D, K = M.dim, len(FACTS)
+    wt = np.array([q.get('wt', 1.0) for q in R])
     new = np.array([not q.get('old') for q in R])
 
     def pen(facts, water):
@@ -113,7 +114,7 @@ def fit(M, R, F, say, lam=(300.0, None, 1000.0)):
         for j in range(5):
             te = fold == j
             if te.any():
-                z = A[te] @ atlas_fit.solve(A[~te], y[~te], l, 6)[0]
+                z = A[te] @ atlas_fit.solve(A[~te], y[~te], l, 6, wt[~te])[0]
                 out[te] = np.logaddexp(0, z) - y[te] * z
         return out
 
@@ -125,19 +126,32 @@ def fit(M, R, F, say, lam=(300.0, None, 1000.0)):
             f'    看陆路通不通（收缩 {k[1]:.0f}）看别的（收缩 {k[0]:.0f}）：没见过的图上，每局误差少 {1e3 * d.mean():.1f}/千（t = {d.mean() / (d.std() / len(d) ** 0.5):.1f}）'
         )
     best = min(E, key=lambda k: E[k][new].mean())
-    w, _ = atlas_fit.solve(A, y, pen(*best))
+    w, _ = atlas_fit.solve(A, y, pen(*best), 12, wt)
     return w[: D * K].reshape(K, D), np.maximum(w[D * K : D * K + D], 0.0)
 
 
-def old(dirs, M):
-    """以前在 9 张图上打的局也用上"""
+def carry(d, M, upto):
+    """接着别处学过的几步走：旧地图上的每一步换算到新地图"""
+    m, r = atlas.Map(d), []
+    for k in range(1, upto + 1):
+        w, new = np.load(f'{d}/轮{k}.npz'), dict(G=np.zeros((len(FACTS), M.dim)), q=np.zeros(M.dim))
+        for p in range(len(m.at) - 1):
+            n = min(m.at[p + 1] - m.at[p], M.at[p + 1] - M.at[p])
+            new['G'][:, M.at[p] : M.at[p] + n] = w['G'][:, m.at[p] : m.at[p] + n]
+            new['q'][M.at[p] : M.at[p] + n] = w['q'][m.at[p] : m.at[p] + n]
+        r.append((new['G'], new['q']))
+    return r
+
+
+def old(dirs, M, wt=1.0):
+    """以前打的局也用上；wt：每局算多少分量"""
     R = []
     for d in dirs:
         m, L = atlas.Map(d), factory.rows(d + '/对局.jsonl')
         for q in L:
             if 'at' in q:  # 看开局的局
                 z = [None if z is None else atlas_fit.lift(M, np.array(z), m) for z in q['z']]
-                R.append(dict(at=tuple(q['at']), z=z, foe=q['foe'], y=soft(q)))
+                R.append(dict(at=tuple(q['at']), z=z, foe=q['foe'], y=soft(q), wt=wt, old=int(wt < 1)))
                 continue
             if 'cuts' in q and any(p[0] != p[1] for p in q['z']):
                 continue  # 中途换过打法的不要
@@ -156,12 +170,18 @@ def learn(a, M, B, say):
     F = {p[:3]: [phi(p[3]), phi(p[4])] for p in P}
     eye = Eye(M, [B[k] for k in a.start.split(',')], far=a.step)
     box, mu, wild = a.out + '/对局.jsonl', threading.Lock(), np.load(panel.TEMPERS)
-    foes, past = a.foes.split(',') if a.foes else [], [q for q in old(a.old.split(',') if a.old else [], M) if q['at'] in F]
+    foes, past = (
+        a.foes.split(',') if a.foes else [],
+        [q for q in old(a.old.split(',') if a.old else [], M, a.past) if q['at'] in F],
+    )
+    plus, end = f',{a.extra}' if a.extra else '', [f'-Drwbrain.early={a.early}']
     by = [collections.defaultdict(list), collections.defaultdict(list)]  # 陆路通的、不通的，分开抽
     for p in P:
         by[int(p[3]['land'] == 0)][p[0]].append(p)
     names = [sorted(b) for b in by]
-    eyes = [Eye(M, eye.start, [], a.step)]  # 每学一轮，后面开的局就用新的
+    if a.begin:
+        open(a.out + '/起点.txt', 'w').write(a.begin)
+    eyes = [load(a.out, M, B, a.start, a.step, 0)]  # 每学一轮，后面开的局就用新的
     while os.path.exists(f'{a.out}/轮{len(eyes)}.npz'):
         w = np.load(f'{a.out}/轮{len(eyes)}.npz')
         eyes.append(Eye(M, eye.start, [*eyes[-1].steps, (w['G'], w['q'])], a.step))
@@ -186,13 +206,15 @@ def learn(a, M, B, say):
         opt = [f'-Drwbrain.spots={i},{j}']
         if foe is None:
             both = sum((M.options(t, [z[t]]) for t in (0, 1)), opt)
-            q = foster.play((*atlas.job(M, m, seed, [[z[0]], [z[1]]])[:5], both))
+            job = list(atlas.job(M, m, seed, [[z[0]], [z[1]]])[:5])
+            job[2] = [(b, n, x + plus) for b, n, x in job[2]]
+            q = foster.play((*job, both + end))
             if q['error']:
                 return
             q = dict(win={'win': 1.0, 'loss': 0.0}.get(q['result'], 0.5), rich=q['rich'], me=q['me'], go=q['go'])
         else:
             van, t = isinstance(panel.FOES[foe], int), side
-            mine = panel.seat(t, general.BRAIN, True, M.options(t, [z[t]]) + opt), M.genes(z[t])
+            mine = panel.seat(t, general.BRAIN, True, M.options(t, [z[t]]) + opt + end), M.genes(z[t]) + plus
             them, level = (([], None), panel.FOES[foe]) if van else (panel.foe(foe, 1 - t, wild), 0)
             q = panel.play((m, seed, t, mine, them, level))
             if q.pop('error'):
@@ -234,8 +256,9 @@ def learn(a, M, B, say):
 
 
 def load(d, M, B, start, step, upto=99):
-    r = [np.load(f'{d}/轮{k}.npz') for k in range(1, upto + 1) if os.path.exists(f'{d}/轮{k}.npz')]
-    return Eye(M, [B[k] for k in start.split(',')], [(w['G'], w['q']) for w in r], step)
+    r, f = [np.load(f'{d}/轮{k}.npz') for k in range(1, upto + 1) if os.path.exists(f'{d}/轮{k}.npz')], d + '/起点.txt'
+    begin = carry(*(lambda a, n: (a, M, int(n)))(*open(f).read().strip().split(':'))) if os.path.exists(f) else []
+    return Eye(M, [B[k] for k in start.split(',')], [*begin, *((w['G'], w['q']) for w in r)], step)
 
 
 def exam(a, M, B, say):
@@ -322,6 +345,8 @@ def main():
     p.add_argument('--share', type=float, default=0.4)
     p.add_argument('--rounds', type=int, default=5)
     p.add_argument('--games', type=int, default=1200, help='每打完多少局学一次')
+    p.add_argument('--begin', default='', help='learn：接着别处学过的几步走，目录:几步')
+    p.add_argument('--past', type=float, default=1.0, help='learn：--old 里的局每局算多少分量')
     p.add_argument('--water', type=float, default=0.5, help='几成的局放在陆路不通的开局上')
     p.add_argument('--head', type=int, default=0, help='先用旧局学几轮，再开始打')
     p.add_argument('--far', type=float, default=13)
